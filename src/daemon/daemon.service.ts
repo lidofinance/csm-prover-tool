@@ -10,6 +10,7 @@ import sleep from './utils/sleep.js';
 import { ConfigService } from '../common/config/config.service.js';
 import { MINUTE_MS, SECOND_MS } from '../common/config/env.validation.js';
 import { ReadinessService } from '../common/health/readiness.service.js';
+import { toRootHex } from '../common/helpers/proofs.js';
 import { type AppLogger } from '../common/logger/app-logger.type.js';
 import { APP_NAME, PrometheusService, TrackTask } from '../common/prometheus/index.js';
 import { ProverService } from '../common/prover/prover.service.js';
@@ -98,18 +99,22 @@ export class DaemonService implements OnModuleInit {
     // Previous root still processing — skip; the loop's backoff wakes us the moment it finishes.
     if (this.rootProcessing) return;
 
+    this.rootProcessing = this.runNextRoot(finalizedHeader)
+      .catch((e) => this.logger.error(e))
+      .finally(() => {
+        this.rootProcessing = null;
+      });
+  }
+
+  // The walk and the processing share one promise: they never overlap, and baseRun keeps polling meanwhile
+  private async runNextRoot(finalizedHeader: BlockHeaderResponse) {
     const nextRoot = await this.rootsProvider.getNext(finalizedHeader);
     if (!nextRoot) {
       this.logger.log('💤 Wait 12s for the next root');
       await sleep(SLOT_MS);
       return;
     }
-
-    this.rootProcessing = this.processNextRoot(finalizedHeader, nextRoot)
-      .catch((e) => this.logger.error(e))
-      .finally(() => {
-        this.rootProcessing = null;
-      });
+    await this.processNextRoot(finalizedHeader, nextRoot);
   }
 
   private isFinalizedHeaderChanged(finalizedHeader: BlockHeaderResponse): boolean {
@@ -132,18 +137,17 @@ export class DaemonService implements OnModuleInit {
   @TrackTask('process-bad-performers')
   private async processBadPerformers(finalizedHeader: BlockHeaderResponse) {
     const header = await this.findLaggedHeader(finalizedHeader);
-    if (!header) return;
     await this.prover.handleBadPerformers(header, this.keysIndexer.getFullKeyInfoByPubKey);
   }
 
-  private async findLaggedHeader(finalizedHeader: BlockHeaderResponse): Promise<BlockHeaderResponse | undefined> {
+  private async findLaggedHeader(finalizedHeader: BlockHeaderResponse): Promise<BlockHeaderResponse> {
     const lag = this.config.get('ROOTS_PROCESSING_LAG_SLOTS');
     if (lag === 0) return finalizedHeader;
-    for (let slot = Number(finalizedHeader.header.message.slot) - lag; slot >= 0; slot--) {
-      const header = await this.consensus.findBeaconHeader(slot);
-      if (!header) continue;
-      // Both flags come from one response, so a load balancer can't mix two nodes' views.
-      return header.canonical && header.finalized ? header : undefined;
+    const laggedSlot = Math.max(0, Number(finalizedHeader.header.message.slot) - lag);
+    let header = finalizedHeader;
+    while (Number(header.header.message.slot) > laggedSlot) {
+      header = await this.consensus.getBeaconHeader(toRootHex(header.header.message.parentRoot));
     }
+    return header;
   }
 }
