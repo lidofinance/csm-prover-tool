@@ -15,9 +15,10 @@ import {
 } from './response.interface.js';
 import { ConfigService } from '../../config/config.service.js';
 import { LruCache } from '../../helpers/lru.js';
+import { toRootHex } from '../../helpers/proofs.js';
 import { type AppLogger } from '../../logger/app-logger.type.js';
 import { PrometheusService, TrackCLRequest } from '../../prometheus/index.js';
-import { BaseRestProvider, RequestError, type RestResponse } from '../base/rest-provider.js';
+import { BaseRestProvider, type RestResponse } from '../base/rest-provider.js';
 import { type RequestOptions } from '../base/utils/func.js';
 
 type BlockHeaderResponseJson = {
@@ -43,10 +44,19 @@ type BeaconConfig = {
 };
 
 const isCacheableConsensusId = (id: string | number): boolean => {
-  if (typeof id === 'number') return true;
+  if (typeof id === 'number') return false;
   if (isDynamicBlockId(id)) return false;
   if (isDynamicStateId(id)) return false;
   return true;
+};
+
+// The returned root is computed by us, never taken from the node, so stored roots compare as strings
+const checkedRoot = (actual: Uint8Array, id: BlockId, what: string): RootHex => {
+  const root = toRootHex(actual);
+  if (typeof id === 'string' && /^0x/i.test(id) && root !== id.toLowerCase()) {
+    throw new Error(`${what} [${id}] hashes to [${root}]`);
+  }
+  return root;
 };
 
 export interface State {
@@ -59,12 +69,9 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
   // Last state only: the next consumer often reuses it; more won't fit the memory budget.
   private readonly stateCache = new LruCache<StateId, State>(1, { shouldCache: isCacheableConsensusId });
   private readonly blockInfoCache = new LruCache<BlockId, SupportedBlock>(16, { shouldCache: isCacheableConsensusId });
-  private readonly beaconHeaderCache = new LruCache<BlockId, BlockHeaderResponse>(16, {
+  // Covers a stack replay of the default indexer period and the backup's lag
+  private readonly beaconHeaderCache = new LruCache<BlockId, BlockHeaderResponse>(1024, {
     shouldCache: isCacheableConsensusId,
-    shouldCacheValue: (resp) => resp.finalized && resp.canonical,
-  });
-  private readonly childHeadersCache = new LruCache<RootHex, BeaconHeadersByParentRootResponse>(16, {
-    shouldCacheValue: (resp) => resp.finalized && resp.data.some((header) => header.canonical),
   });
 
   private readonly endpoints = {
@@ -115,13 +122,6 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     return Math.floor(slot / Number(this.beaconConfig.SLOTS_PER_EPOCH));
   }
 
-  public clearCaches(): void {
-    this.stateCache.clear();
-    this.blockInfoCache.clear();
-    this.beaconHeaderCache.clear();
-    this.childHeadersCache.clear();
-  }
-
   public async getConfig(): Promise<BeaconConfig> {
     return await this.retryRequest(async (baseUrl) => {
       const { body } = await this.baseGet(baseUrl, this.endpoints.config);
@@ -143,7 +143,10 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
         // Read the body before parsing the fork, else a bad fork leaks it.
         const jsonBody = (await body.json()) as { data: { message: JSON } };
         const forkName = parseFork(headers['eth-consensus-version'] as string);
-        return getSsz(forkName).BeaconBlock.fromJson(jsonBody.data.message);
+        const blockType = getSsz(forkName).BeaconBlock;
+        const block = blockType.fromJson(jsonBody.data.message);
+        checkedRoot(blockType.hashTreeRoot(block), blockId, 'Block');
+        return block;
       }),
     );
   }
@@ -153,40 +156,29 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
       this.retryRequest(async (baseUrl) => {
         const { body } = await this.baseGet(baseUrl, this.endpoints.beaconHeader(blockId));
         const jsonBody = (await body.json()) as { finalized: boolean; data: BlockHeaderResponseJson };
-        return {
-          ...jsonBody.data,
-          finalized: jsonBody.finalized,
-          header: ssz.phase0.SignedBeaconBlockHeader.fromJson(jsonBody.data.header),
-        };
+        const header = ssz.phase0.SignedBeaconBlockHeader.fromJson(jsonBody.data.header);
+        const root = checkedRoot(ssz.phase0.BeaconBlockHeader.hashTreeRoot(header.message), blockId, 'Beacon header');
+        return { ...jsonBody.data, root, finalized: jsonBody.finalized, header };
       }),
     );
-  }
-
-  // A 404 that survives all retries means an empty slot or an unknown block, not a failure.
-  public async findBeaconHeader(blockId: BlockId): Promise<BlockHeaderResponse | undefined> {
-    try {
-      return await this.getBeaconHeader(blockId);
-    } catch (e) {
-      if (e instanceof RequestError && e.statusCode === 404) return undefined;
-      throw e;
-    }
   }
 
   public async getBeaconHeadersByParentRoot(parentRoot: RootHex): Promise<BeaconHeadersByParentRootResponse> {
-    return await this.childHeadersCache.getOrFetch(parentRoot, () =>
-      this.retryRequest(async (baseUrl) => {
-        const { body } = await this.baseGet(baseUrl, this.endpoints.beaconHeadersByParentRoot(parentRoot));
-        const jsonBody = (await body.json()) as { finalized: boolean; data: BlockHeaderResponseJson[] };
-        return {
-          finalized: jsonBody.finalized,
-          data: jsonBody.data.map((item) => ({
-            ...item,
-            finalized: jsonBody.finalized,
-            header: ssz.phase0.SignedBeaconBlockHeader.fromJson(item.header),
-          })),
-        };
-      }),
-    );
+    return await this.retryRequest(async (baseUrl) => {
+      const { body } = await this.baseGet(baseUrl, this.endpoints.beaconHeadersByParentRoot(parentRoot));
+      const jsonBody = (await body.json()) as { finalized: boolean; data: BlockHeaderResponseJson[] };
+      return {
+        finalized: jsonBody.finalized,
+        data: jsonBody.data.map((item) => {
+          const header = ssz.phase0.SignedBeaconBlockHeader.fromJson(item.header);
+          const root = toRootHex(ssz.phase0.BeaconBlockHeader.hashTreeRoot(header.message));
+          if (toRootHex(header.message.parentRoot) !== parentRoot.toLowerCase()) {
+            throw new Error(`Header [${item.root}] is not a child of [${parentRoot}]`);
+          }
+          return { ...item, root, finalized: jsonBody.finalized, header };
+        }),
+      };
+    });
   }
 
   public async getState(stateId: StateId, signal?: AbortSignal): Promise<State> {

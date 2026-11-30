@@ -2,18 +2,21 @@ import type { RootHex } from '@lodestar/types';
 import { Inject, Injectable } from '@nestjs/common';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
-import { type RootSlot, RootsStack } from './roots-stack.js';
+import { type RootSlot, RootsStack, type VerifiedRootSlot } from './roots-stack.js';
 import { ConfigService } from '../../common/config/config.service.js';
 import { toRootHex } from '../../common/helpers/proofs.js';
 import { type AppLogger } from '../../common/logger/app-logger.type.js';
 import { Consensus } from '../../common/providers/consensus/consensus.js';
 import { type BlockHeaderResponse } from '../../common/providers/consensus/response.interface.js';
 
+const toVerifiedRootSlot = (header: BlockHeaderResponse): VerifiedRootSlot => ({
+  blockRoot: header.root,
+  slotNumber: Number(header.header.message.slot),
+  parentRoot: toRootHex(header.header.message.parentRoot),
+});
+
 @Injectable()
 export class RootsProvider {
-  // A confirmed child held back by the lag gate, so idle cycles don't re-walk empty slots
-  private confirmedChild?: { parentRoot: RootHex; child: RootSlot };
-
   constructor(
     @Inject(WINSTON_MODULE_NEST_PROVIDER) protected readonly logger: AppLogger,
     protected readonly config: ConfigService,
@@ -28,30 +31,46 @@ export class RootsProvider {
       return this.getKnown(finalizedHeader);
     }
 
-    const lag = this.config.get('ROOTS_PROCESSING_LAG_SLOTS');
-    const stacked = this.rootsStack.getNextEligible();
-    let candidate: RootSlot | undefined;
-    if (stacked) {
-      this.logger.warn(`Next root to process [${stacked.blockRoot}]. Taken from 📚 stack of unprocessed roots`);
-      candidate = stacked;
-    } else {
-      // No child can pass the lag gate yet, so don't probe the node
-      if (lag > 0 && lag > Number(finalizedHeader.header.message.slot) - (lastProcessed.slotNumber + 1))
-        return undefined;
-      candidate = await this.getChild(lastProcessed, finalizedHeader);
-    }
-    if (!candidate) return undefined;
-
-    const diff = Number(finalizedHeader.header.message.slot) - candidate.slotNumber;
-    if (lag > 0 && lag > diff) {
-      this.logger.log(`💤 Next root to process ${diff} slots behind finalized, need ${lag}`);
+    const finalized = await this.withProcessingLag(toVerifiedRootSlot(finalizedHeader));
+    if (finalized.slotNumber < lastProcessed.slotNumber) {
+      this.logger.log(
+        `💤 Finalized [${finalized.blockRoot}] at slot ${finalized.slotNumber} is behind last processed. Waiting`,
+      );
       return undefined;
     }
-    return candidate.blockRoot;
+
+    this.logger.log(`⏮️ Last processed slot [${lastProcessed.slotNumber}]. Root [${lastProcessed.blockRoot}]`);
+    // rootAtSlot is lastProcessed unless we processed a fork; childOfRootAtSlot is the next root to process
+    const { rootAtSlot, childOfRootAtSlot } = await this.walkDownToSlot(finalized, lastProcessed.slotNumber);
+    if (rootAtSlot.blockRoot !== lastProcessed.blockRoot) {
+      const rewindTarget = await this.findRewindTarget(lastProcessed, rootAtSlot);
+      await this.rootsStack.rewind(rewindTarget);
+      this.logger.error(
+        `⚠️ Last processed [${lastProcessed.blockRoot}] at slot ${lastProcessed.slotNumber} is not confirmed on the finalized chain. Rewound to [${rewindTarget.blockRoot}] at slot ${rewindTarget.slotNumber}`,
+      );
+      return undefined;
+    }
+
+    const stacked = this.rootsStack.getNextEligible();
+    if (stacked) {
+      // Checked from lastProcessed down: a stacked root above it would move lastProcessed over unprocessed roots
+      if (await this.isOnFinalizedChain(stacked, rootAtSlot)) {
+        this.logger.warn(`Next root to process [${stacked.blockRoot}]. Taken from 📚 stack of unprocessed roots`);
+        return stacked.blockRoot;
+      }
+      this.logger.warn(
+        `⚠️ Stacked root [${stacked.blockRoot}] at slot ${stacked.slotNumber} is not on the finalized chain at or below last processed. Dropped from the stack`,
+      );
+      await this.rootsStack.purge(stacked);
+    }
+
+    if (!childOfRootAtSlot) return undefined;
+    this.logger.log(`⏭️ Next root to process [${childOfRootAtSlot.blockRoot}]. Child of last processed`);
+    return childOfRootAtSlot.blockRoot;
   }
 
   private getKnown(finalizedHeader: BlockHeaderResponse): RootHex {
-    const configured = this.config.get('START_ROOT');
+    const configured = this.config.get('START_ROOT')?.toLowerCase();
     if (configured) {
       this.logger.log(`No processed roots. Start from ⚙️ configured root [${configured}]`);
       return configured;
@@ -60,63 +79,54 @@ export class RootsProvider {
     return finalizedHeader.root;
   }
 
-  private async getChild(lastProcessed: RootSlot, finalizedHeader: BlockHeaderResponse): Promise<RootSlot | undefined> {
-    this.logger.log(`⏮️ Last processed slot [${lastProcessed.slotNumber}]. Root [${lastProcessed.blockRoot}]`);
-    if (lastProcessed.blockRoot == finalizedHeader.root) return;
-    const diff = Number(finalizedHeader.header.message.slot) - lastProcessed.slotNumber;
-    this.logger.warn(`Diff between last processed and finalized is ${diff} slots`);
-    const finalizedSlot = Number(finalizedHeader.header.message.slot);
-    if (this.confirmedChild?.parentRoot === lastProcessed.blockRoot) return this.confirmedChild.child;
-    for (let slot = lastProcessed.slotNumber + 1; slot <= finalizedSlot; slot++) {
-      const header = await this.consensus.findBeaconHeader(slot);
-      if (!header) continue;
-      // Both flags come from one response, so a load balancer can't mix two nodes' views.
-      if (!header.canonical || !header.finalized) {
-        this.logger.log(
-          `💤 Next block [${header.root}] not confirmed canonical and finalized yet. Retrying next cycle`,
-        );
-        return;
-      }
-      const parentRoot = toRootHex(header.header.message.parentRoot);
-      if (parentRoot === lastProcessed.blockRoot) {
-        this.logger.log(`⏭️ Next root to process [${header.root}]. Child of last processed`);
-        const child = { blockRoot: header.root, slotNumber: slot };
-        this.confirmedChild = { parentRoot: lastProcessed.blockRoot, child };
-        return child;
-      }
-      // Not a child of lastProcessed: either lastProcessed is an orphan or a block in between was missed. Re-ask the CL from scratch.
-      this.consensus.clearCaches();
-      this.confirmedChild = undefined;
-      // Tell them apart by the next block's parent; an answer about lastProcessed itself may be stale or wrong.
-      const parent = await this.consensus.findBeaconHeader(parentRoot);
-      // The parent is no later than lastProcessed's slot: the finalized chain bypasses lastProcessed, so it is an orphan.
-      const orphaned = parent !== undefined && Number(parent.header.message.slot) <= lastProcessed.slotNumber;
-      if (orphaned) return await this.rewind(lastProcessed);
-      this.logger.warn(
-        `⚠️ Gap between finalized last processed [${lastProcessed.blockRoot}] and next finalized block: a block in between has not been processed yet. Rechecking next cycle`,
-      );
-      return;
-    }
-    return;
+  // A backup instance treats the root ROOTS_PROCESSING_LAG_SLOTS below finalized as the finalized one
+  private async withProcessingLag(finalized: VerifiedRootSlot): Promise<VerifiedRootSlot> {
+    const lag = this.config.get('ROOTS_PROCESSING_LAG_SLOTS');
+    const { rootAtSlot } = await this.walkDownToSlot(finalized, Math.max(0, finalized.slotNumber - lag));
+    return rootAtSlot;
   }
 
-  private async rewind(lastProcessed: RootSlot): Promise<undefined> {
-    const rewindSlots = this.consensus.epochToSlot(this.config.get('ROOTS_ORPHAN_REWIND_EPOCHS'));
-    for (let slot = lastProcessed.slotNumber - rewindSlots; slot >= 0; slot--) {
-      const target = await this.consensus.findBeaconHeader(slot);
-      if (!target) continue;
-      // Rewind only to a block confirmed canonical and finalized by one response.
-      if (!target.canonical || !target.finalized) {
-        this.logger.log(
-          `💤 Rewind target [${target.root}] at slot ${slot} not confirmed canonical and finalized yet. Retrying next cycle`,
-        );
-        return;
-      }
-      await this.rootsStack.rewind({ blockRoot: target.root, slotNumber: slot });
-      this.logger.error(
-        `⚠️ Last processed [${lastProcessed.blockRoot}] at slot ${lastProcessed.slotNumber} is not confirmed on the finalized chain. Rewound to [${target.root}] at slot ${slot}`,
-      );
-      return;
+  // rootAtSlot is the nearest root below when the slot is empty
+  private async walkDownToSlot(
+    from: VerifiedRootSlot,
+    slot: number,
+  ): Promise<{ rootAtSlot: VerifiedRootSlot; childOfRootAtSlot?: VerifiedRootSlot }> {
+    let root = from;
+    let childOfRoot: VerifiedRootSlot | undefined;
+    while (root.slotNumber > slot) {
+      childOfRoot = root;
+      root =
+        this.rootsStack.getVerifiedRootSlot(root.parentRoot) ?? (await this.fetchVerifiedRootSlot(root.parentRoot));
     }
+    return { rootAtSlot: root, childOfRootAtSlot: childOfRoot };
+  }
+
+  private async fetchVerifiedRootSlot(root: RootHex): Promise<VerifiedRootSlot> {
+    const verifiedRootSlot = toVerifiedRootSlot(await this.consensus.getBeaconHeader(root));
+    this.rootsStack.addVerifiedRootSlot(verifiedRootSlot);
+    // Saved at each epoch start, so a restart repeats about one epoch of the walk
+    if (verifiedRootSlot.slotNumber % this.consensus.epochToSlot(1) === 0) {
+      this.logger.log(`⛓️ Walking back from finalized: reached slot ${verifiedRootSlot.slotNumber}`);
+      await this.rootsStack.saveVerifiedRootSlots();
+    }
+    return verifiedRootSlot;
+  }
+
+  // `from` is on the finalized chain, and so is every root reached from it by parent roots
+  private async isOnFinalizedChain(rootSlot: RootSlot, from: VerifiedRootSlot): Promise<boolean> {
+    const { rootAtSlot } = await this.walkDownToSlot(from, rootSlot.slotNumber);
+    return rootAtSlot.blockRoot === rootSlot.blockRoot;
+  }
+
+  private async findRewindTarget(lastProcessed: RootSlot, from: VerifiedRootSlot): Promise<RootSlot> {
+    const rewindPoints = this.rootsStack.getRewindPoints();
+    for (const rewindPoint of rewindPoints.toReversed()) {
+      if (await this.isOnFinalizedChain(rewindPoint, from)) return rewindPoint;
+    }
+    // None is on the finalized chain: the fork is older than every root we remember processing
+    const rewindSlots = this.consensus.epochToSlot(this.config.get('ROOTS_ORPHAN_REWIND_EPOCHS'));
+    const oldestProcessed = rewindPoints[0] ?? lastProcessed;
+    const { rootAtSlot } = await this.walkDownToSlot(from, Math.max(0, oldestProcessed.slotNumber - rewindSlots));
+    return rootAtSlot;
   }
 }
