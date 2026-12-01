@@ -30,11 +30,11 @@ The tool is a daemon that listens to the CL and EL and reports bad performers, w
 1. Get the current validator set of the CS Module.
    > It is necessary at the first startup. All subsequent runs of the indexer will be performed when necessary and independently of the main processing
 2. Choose the next block service to process.
-   > The provider chooses the next root with the following priority:
-   > - Return the oldest root from the roots stack once the keys indexer covers its slot
+   > The provider walks back from the finalized root by parent roots down to the last processed root, checking `hash_tree_root(header) == requested root` on every step, so the finalized root is the only answer a CL node can get wrong. The walk is kept in `roots-stack-info.json` (`verifiedRootSlots`) and resumes after a restart. The provider chooses the next root with the following priority:
+   > - Return the oldest root from the roots stack once the keys indexer covers its slot and the root is on the finalized chain (otherwise drop it from the stack)
    > - *When no any processed roots yet* Return `START_ROOT` or the last finalized root if `START_ROOT` is not set
-   > - Return a finalized child root of the last processed root
-   > - Rewind `ROOTS_ORPHAN_REWIND_EPOCHS` epochs back to a canonical finalized block if the last processed root is not confirmed on the finalized chain (e.g. reorged out)
+   > - Return the finalized child root of the last processed root: the oldest block of the walk
+   > - Rewind to the newest previously processed root that is on the finalized chain if the last processed root is not on it (e.g. reorged out); if none is, `ROOTS_ORPHAN_REWIND_EPOCHS` epochs below the oldest known processed root. Blocks may be processed again, none is skipped
    > - Sleep 12s if nothing to process and **return to the step 0**
 3. Process the root.
    > The processor does the following:
@@ -50,7 +50,7 @@ The verifier type is detected once at startup, so restart curated instances afte
 
 So, according to the algorithm, there are the following statements:
 1. We always go sequentially by the finalized roots of blocks, taking the next one by the root of the previous one. In this way, we avoid missing any blocks.
-2. If for some reason the daemon crashes, it will start from the last root running before the crash when it is launched
+2. If for some reason the daemon crashes, it will start from the last root running before the crash when it is launched. A `START_ROOT` far in the past is slow to catch up.
 3. If the keys indexer lags behind (EL or CL node failures), roots are still processed with the last indexed keys: new validators can't be slashed for ~15h or withdrawn for ~27h after they appear (`MIN_VALIDATOR_WITHDRAWABILITY_DELAY`). A root whose block references a validator unknown to the indexer stays in the roots stack and is processed again once the indexer catches up.
 
 </details>
@@ -153,7 +153,7 @@ So, according to the algorithm, there are the following statements:
 | START_ROOT                              | Start CL block root for the daemon (defaults to current finalized root) | no                     |                               |
 | HTTP_USER_AGENT                         | `User-Agent` for all outgoing requests. Empty string — send none        | no                     | `csm-prover-tool/<version>`   |
 | ROOTS_PROCESSING_LAG_SLOTS              | Min slot-distance between finalized tip and what the daemon processes (roots and bad-performance reports). 0 = off | no                     | 0                             |
-| ROOTS_ORPHAN_REWIND_EPOCHS              | Epochs to rewind when the last processed root is not confirmed on the finalized chain | no                     | 1                             |
+| ROOTS_ORPHAN_REWIND_EPOCHS              | Epochs to rewind below the oldest known processed root when none of the processed roots is on the finalized chain | no                     | 1                             |
 | DAEMON_NODE_OPERATOR_IDS                | Comma-separated node operator IDs to index and prove (daemon mode only); all if unset | no                     |                               |
 | STAKING_MODULE_ADDRESS                  | Address of the staking module contract                                  | yes                    |                               |
 | VERIFIER_ADDRESS                        | Address of the verifier contract                                        | no                     |                               |

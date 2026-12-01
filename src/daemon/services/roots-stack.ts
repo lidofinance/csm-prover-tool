@@ -21,8 +21,14 @@ import { Consensus } from '../../common/providers/consensus/consensus.js';
 
 export type RootSlot = { blockRoot: RootHex; slotNumber: number };
 
+export type VerifiedRootSlot = RootSlot & { parentRoot: RootHex };
+
 type RootsStackServiceInfo = {
   lastProcessedRootSlot: RootSlot | undefined;
+  // Hash-verified roots from lastProcessed up to finalized, so a restart does not fetch them again
+  verifiedRootSlots?: { [root: RootHex]: VerifiedRootSlot };
+  // Earlier lastProcessed values, oldest first, sparser further back
+  rewindPoints?: RootSlot[];
 };
 
 type RootsStackServiceStorage = { [slot: number]: RootHex };
@@ -84,18 +90,56 @@ export class RootsStack implements OnModuleInit, OnApplicationBootstrap {
   }
 
   public async setLastProcessed(item: RootSlot): Promise<void> {
+    this.info.data.rewindPoints = this.nextRewindPoints(item);
     this.info.data.lastProcessedRootSlot = item;
+    this.info.data.verifiedRootSlots = Object.fromEntries(
+      Object.entries(this.info.data.verifiedRootSlots ?? {}).filter(
+        ([, verifiedRootSlot]) => verifiedRootSlot.slotNumber >= item.slotNumber,
+      ),
+    );
     await this.info.write();
   }
 
+  public getVerifiedRootSlot(root: RootHex): VerifiedRootSlot | undefined {
+    return this.info.data.verifiedRootSlots?.[root];
+  }
+
+  public addVerifiedRootSlot(verifiedRootSlot: VerifiedRootSlot): void {
+    (this.info.data.verifiedRootSlots ??= {})[verifiedRootSlot.blockRoot] = verifiedRootSlot;
+  }
+
+  public async saveVerifiedRootSlots(): Promise<void> {
+    await this.info.write();
+  }
+
+  public getRewindPoints(): RootSlot[] {
+    return this.info.data.rewindPoints ?? [];
+  }
+
   public async rewind(rs: RootSlot): Promise<void> {
-    this.info.data.lastProcessedRootSlot = rs;
+    // lastProcessed first: a crash before the stack is trimmed leaves roots above it, and the provider drops those
+    await this.setLastProcessed(rs);
     for (const slot of Object.keys(this.storage.data).map(Number)) {
       if (slot > rs.slotNumber) delete this.storage.data[slot];
     }
     await this.storage.write();
-    await this.info.write();
     this.prometheus.rootsRewindsCount.inc();
+  }
+
+  // Each kept point is at most half as far back as the one kept before it, so a few points cover a fork of any depth
+  private nextRewindPoints(newLastProcessed: RootSlot): RootSlot[] {
+    const { lastProcessedRootSlot, rewindPoints = [] } = this.info.data;
+    const distanceBack = (rewindPoint: RootSlot) => newLastProcessed.slotNumber - rewindPoint.slotNumber;
+    const candidates = lastProcessedRootSlot ? [...rewindPoints, lastProcessedRootSlot] : rewindPoints;
+    // A replay or a rewind moves lastProcessed down, and the points above it go
+    const [oldest, ...newer] = candidates.filter((rewindPoint) => distanceBack(rewindPoint) > 0);
+    if (!oldest) return [];
+    const kept = [oldest];
+    for (const rewindPoint of newer) {
+      const lastKept = kept[kept.length - 1];
+      if (2 * distanceBack(rewindPoint) <= distanceBack(lastKept)) kept.push(rewindPoint);
+    }
+    return kept;
   }
 
   private async initOrReadServiceData() {
