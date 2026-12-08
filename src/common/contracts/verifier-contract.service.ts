@@ -68,7 +68,7 @@ export class VerifierContract {
       }
     }
     if (isPaused) {
-      throw new Error(`CSVerifier ${address} is paused`);
+      this.logger.warn(`CSVerifier ${address} is paused`);
     }
   }
 
