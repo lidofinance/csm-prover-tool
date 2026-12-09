@@ -16,12 +16,9 @@ permissions:
 
 jobs:
   build-and-push:
-    uses: lidofinance/actions/.github/workflows/k8s-build-push-harbor.yml@c7b5b6c5d8013046347d728d748fa741eb214e28
+    uses: lidofinance/actions/.github/workflows/k8s-build-push-harbor.yml@main
     with:
-      tag: dev
-      registry: registry.dev.k8s-dev.org
-      registry_username: ${{ vars.REGISTRY_USERNAME }}
-      image: team-csm/csm-prover-tool
-      environment: harbor_dev_release
-    secrets:
-      registry_token: ${{ secrets.HARBOR_DEV_TOKEN }}
+      target: dev
+      harbor_project: team-csm
+      image: csm-prover-tool
+    secrets: inherit
