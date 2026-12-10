@@ -105,10 +105,11 @@ export class BadPerformersService {
   }
 
   private async prepareStrikesTreeForProcessing(headBlockInfo: SupportedBlock): Promise<boolean> {
-    const strikesTree = await this.getStrikesTree(headBlockInfo);
+    const blockNumber = BigInt(headBlockInfo.body.executionPayload.blockNumber);
+    const strikesTree = await this.getStrikesTree(blockNumber);
     if (!strikesTree) return false;
-    const thresholds = await this.getStrikesThresholds(headBlockInfo);
-    const curveIds = await this.getNodeOperatorsCurveIds(strikesTree, headBlockInfo);
+    const thresholds = await this.getStrikesThresholds(blockNumber);
+    const curveIds = await this.getNodeOperatorsCurveIds(strikesTree, blockNumber);
     if (
       this.isStrikesTreeAlreadyProcessed(strikesTree.root) &&
       !this.isAnyStrikesThresholdChanged(thresholds) &&
@@ -166,10 +167,7 @@ export class BadPerformersService {
     });
   }
 
-  private async getStrikesTree(
-    headBlockInfo: SupportedBlock,
-  ): Promise<StandardMerkleTree<StrikesTreeLeaf> | undefined> {
-    const blockNumber = BigInt(headBlockInfo.body.executionPayload.blockNumber);
+  private async getStrikesTree(blockNumber: bigint): Promise<StandardMerkleTree<StrikesTreeLeaf> | undefined> {
     const [treeRoot, treeCid] = await Promise.all([
       this.strikes.getTreeRoot(blockNumber),
       this.strikes.getTreeCid(blockNumber),
@@ -344,8 +342,7 @@ export class BadPerformersService {
     return nonWithdrawn;
   }
 
-  private async getStrikesThresholds(headBlockInfo: SupportedBlock): Promise<Map<bigint, bigint>> {
-    const blockNumber = BigInt(headBlockInfo.body.executionPayload.blockNumber);
+  private async getStrikesThresholds(blockNumber: bigint): Promise<Map<bigint, bigint>> {
     const thresholds = new Map<bigint, bigint>();
 
     const curvesCount = await this.accounting.getCurvesCount(blockNumber);
@@ -361,9 +358,8 @@ export class BadPerformersService {
 
   private async getNodeOperatorsCurveIds(
     strikesTree: StandardMerkleTree<StrikesTreeLeaf>,
-    headBlockInfo: SupportedBlock,
+    blockNumber: bigint,
   ): Promise<Map<number, bigint>> {
-    const blockNumber = BigInt(headBlockInfo.body.executionPayload.blockNumber);
     const curveIds = new Map<number, bigint>();
 
     const noIds = [...new Set([...strikesTree.entries()].map((leaf) => leaf[1][0]))];
