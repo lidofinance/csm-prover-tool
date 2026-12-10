@@ -66,6 +66,8 @@ So, according to the algorithm, there are the following statements:
 
    a. Using the docker compose
 
+   The base images come from `dhi.io`, and this registry needs a login. Run `docker login dhi.io` once before `docker compose up`.
+
    ```bash
    $ docker-compose up -d daemon
    ```
