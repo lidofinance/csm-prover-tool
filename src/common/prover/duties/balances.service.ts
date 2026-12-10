@@ -11,9 +11,9 @@ import { VerifierContract } from '../../contracts/verifier-contract.service.js';
 import { toRootHex } from '../../helpers/proofs.js';
 import { type AppLogger } from '../../logger/app-logger.type.js';
 import { Consensus, type State } from '../../providers/consensus/consensus.js';
-import { FAR_FUTURE_EPOCH } from '../../providers/consensus/epoch.js';
 import { type BlockHeaderResponse, firstCanonical } from '../../providers/consensus/response.interface.js';
 import { Execution } from '../../providers/execution/execution.js';
+import type { ValidatorInfo } from '../../workers/items/get-validators-info.js';
 import { WorkersService } from '../../workers/workers.service.js';
 import type { KeyInfo } from '../types.js';
 import { HistoricalSummaryResolutionStatus, resolveHistoricalSummaryContext } from '../utils/historical-summary.js';
@@ -35,9 +35,7 @@ export class BalancesService {
   public isProvableBalance(
     valIndex: string,
     keyAddedBalanceWei: bigint,
-    balanceGwei: bigint,
-    exitEpoch: bigint,
-    withdrawableEpoch: bigint,
+    { balance, exitEpoch, withdrawableEpoch }: ValidatorInfo,
     stateEpoch: bigint,
   ): boolean {
     if (stateEpoch >= withdrawableEpoch) {
@@ -47,24 +45,21 @@ export class BalancesService {
       );
       return false;
     }
-    const minActivationBalanceGwei = BigInt(this.consensus.beaconConfig.MIN_ACTIVATION_BALANCE);
-    const maxEffectiveBalanceGwei = BigInt(this.consensus.beaconConfig.MAX_EFFECTIVE_BALANCE_ELECTRA);
-    const topupStepGwei = BigInt(this.config.get('BALANCE_PROOF_TOPUP_STEP_GWEI'));
-    const reportableMaxGwei = maxEffectiveBalanceGwei - topupStepGwei;
-    const keyConfirmedBalanceGwei = keyAddedBalanceWei / 1_000_000_000n;
-    const confirmedBalanceGwei = minActivationBalanceGwei + keyConfirmedBalanceGwei;
-    if (maxEffectiveBalanceGwei <= confirmedBalanceGwei) return false;
-    if (balanceGwei <= confirmedBalanceGwei) return false;
-    if (balanceGwei >= maxEffectiveBalanceGwei) return true;
+    const { MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_ELECTRA } = this.consensus.beaconConfig;
+    const maxBalance = BigInt(MAX_EFFECTIVE_BALANCE_ELECTRA);
+    const confirmedBalance = BigInt(MIN_ACTIVATION_BALANCE) + keyAddedBalanceWei / 1_000_000_000n;
+    const increase = balance - confirmedBalance;
+    const topupStep = BigInt(this.config.get('BALANCE_PROOF_TOPUP_STEP_GWEI'));
 
-    const balanceDeltaGwei = balanceGwei - confirmedBalanceGwei;
+    if (increase <= 0n || confirmedBalance >= maxBalance) return false;
+
+    const reachedMax = balance >= maxBalance;
+    // Deposits to an exited validator wait until it is withdrawable, so its balance is final.
+    const exited = stateEpoch >= exitEpoch;
+    const largeTopUp = increase >= BigInt(this.config.get('BALANCE_PROOF_MIN_DELTA_GWEI'));
     // An increase below one top-up step is accrued rewards, not a top-up.
-    if (balanceDeltaGwei < topupStepGwei) return false;
-    return (
-      balanceDeltaGwei >= BigInt(this.config.get('BALANCE_PROOF_MIN_DELTA_GWEI')) ||
-      exitEpoch !== FAR_FUTURE_EPOCH ||
-      balanceGwei >= reportableMaxGwei
-    );
+    const nearMax = balance >= maxBalance - topupStep && increase >= topupStep;
+    return reachedMax || exited || largeTopUp || nearMax;
   }
 
   public async getUnprovenBalanceChangeProofs(currentState: State, keys: InvolvedKeys): Promise<InvolvedKeys> {
@@ -103,16 +98,7 @@ export class BalancesService {
     );
 
     entries.forEach(([valIndex, keyInfo], i) => {
-      const { balance, exitEpoch, withdrawableEpoch } = validatorsInfo[Number(valIndex)];
-      const provableBalance = this.isProvableBalance(
-        valIndex,
-        addedBalances[i],
-        balance,
-        exitEpoch,
-        withdrawableEpoch,
-        stateEpoch,
-      );
-      if (provableBalance) {
+      if (this.isProvableBalance(valIndex, addedBalances[i], validatorsInfo[Number(valIndex)], stateEpoch)) {
         provable[valIndex] = keyInfo;
       }
     });

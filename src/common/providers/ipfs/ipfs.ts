@@ -8,7 +8,7 @@ import { PrometheusService, TrackIPFSRequest } from '../../prometheus/index.js';
 import { BaseRestProvider, type RestResponse } from '../base/rest-provider.js';
 import { type RequestOptions } from '../base/utils/func.js';
 
-const MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 @Injectable()
 export class Ipfs extends BaseRestProvider {

@@ -123,7 +123,7 @@ export class EnvironmentVariables {
 
   @IsNumber()
   @Transform(({ value }) => toInteger(value), { toClassOnly: true })
-  public TX_GAS_LIMIT = 3_000_000;
+  public TX_GAS_LIMIT = 5_000_000;
 
   @IsNumber()
   @Min(0)
