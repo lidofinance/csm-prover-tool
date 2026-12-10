@@ -5111,6 +5111,7 @@ __metadata:
   resolution: "csm-prover-tool@workspace:."
   dependencies:
     "@chainsafe/persistent-merkle-tree": "npm:^1.3.1"
+    "@chainsafe/ssz": "npm:^1.8.0"
     "@lodestar/params": "npm:^1.49.0"
     "@lodestar/types": "npm:^1.49.0"
     "@nestjs/cli": "npm:^11.0.24"

@@ -13,7 +13,7 @@ import {
 } from '../../helpers/proofs.js';
 import type { InvolvedKeys } from '../../prover/duties/balances.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { getSsz, getStateFieldsBytes } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView, getStateFieldsBytes } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
@@ -52,9 +52,7 @@ async function buildHistoricalBalanceProofPayloads(): Promise<ProcessHistoricalB
     summaryIndex,
     rootIndexInSummary,
   );
-  const stateWithBalancesView = getSsz(stateWithBalances.forkName).BeaconState.deserializeToView(
-    stateWithBalances.bodyBytes,
-  );
+  const stateWithBalancesView = deserializePartialStateView(stateWithBalances, Object.keys(keys).map(Number));
 
   const payloads: ProcessHistoricalBalanceProofInputStruct[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {

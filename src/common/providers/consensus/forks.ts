@@ -1,5 +1,6 @@
-import { setHasher } from '@chainsafe/persistent-merkle-tree';
+import { LeafNode, type Node, Tree, setHasher, subtreeFillToContents } from '@chainsafe/persistent-merkle-tree';
 import { hasher } from '@chainsafe/persistent-merkle-tree/hasher/hashtree';
+import { type ByteViews, ProgressiveListCompositeType, progressiveSubtreeFillToContents } from '@chainsafe/ssz';
 import { ForkName } from '@lodestar/params';
 import { ssz, sszTypesFor } from '@lodestar/types';
 
@@ -41,6 +42,45 @@ export function getStateFieldsBytes(state: State): Record<keyof StateFields, Uin
   return Object.fromEntries(
     stateType.fieldsEntries.map(({ fieldName }, i) => [fieldName, bodyBytes.subarray(ranges[i].start, ranges[i].end)]),
   ) as Record<keyof StateFields, Uint8Array>;
+}
+
+export function deserializePartialStateView(state: State, validatorIndices: number[]): SupportedStateView {
+  const stateType = ssz[state.forkName].BeaconState;
+  const { validators, ...otherFields } = getStateFieldsBytes(state);
+  const tree = new Tree(stateType.defaultView().node);
+  for (const [fieldName, bytes] of Object.entries(otherFields)) {
+    const { gindex, type } = stateType.getPathInfo([fieldName]);
+    tree.setNode(gindex, type.tree_deserializeFromBytes(toByteViews(bytes), 0, bytes.length));
+  }
+  const stateView = stateType.getView(tree);
+  stateView.validators = deserializePartialValidatorsView(stateType.fields.validators, validators, validatorIndices);
+  return stateView;
+}
+
+function toByteViews(bytes: Uint8Array): ByteViews {
+  return { uint8Array: bytes, dataView: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+}
+
+// Validators the worker does not touch are kept as their roots only
+function deserializePartialValidatorsView(
+  validatorsType: StateFields['validators'],
+  bytes: Uint8Array,
+  validatorIndices: number[],
+): SupportedStateView['validators'] {
+  const { elementType } = validatorsType;
+  const data = toByteViews(bytes);
+  const requested = new Set(validatorIndices);
+  const nodes: Node[] = [];
+  for (let start = 0; start < bytes.length; start += elementType.maxSize) {
+    const node = elementType.tree_deserializeFromBytes(data, start, start + elementType.maxSize);
+    nodes.push(requested.has(nodes.length) ? node : LeafNode.fromRoot(node.root));
+  }
+  const chunksNode =
+    validatorsType instanceof ProgressiveListCompositeType
+      ? progressiveSubtreeFillToContents(nodes)
+      : subtreeFillToContents(nodes, validatorsType.chunkDepth);
+  const node = validatorsType.tree_setChunksNode(validatorsType.defaultView().node, chunksNode, nodes.length);
+  return validatorsType.getView(new Tree(node));
 }
 
 export function isGloasBlock(block: SupportedBlock): block is GloasBlock {

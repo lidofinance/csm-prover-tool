@@ -15,7 +15,12 @@ import {
 } from '../../helpers/proofs.js';
 import type { InvolvedKeysWithWithdrawal } from '../../prover/duties/withdrawals.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { type SupportedBlock, getSsz, getStateFieldsBytes } from '../../providers/consensus/forks.js';
+import {
+  type SupportedBlock,
+  deserializePartialStateView,
+  getSsz,
+  getStateFieldsBytes,
+} from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
@@ -60,7 +65,7 @@ async function buildHistoricalWithdrawalsProofPayloads(): Promise<ProcessHistori
     summaryIndex,
     rootIndexInSummary,
   );
-  const stateWithWdsView = getSsz(stateWithWds.forkName).BeaconState.deserializeToView(stateWithWds.bodyBytes);
+  const stateWithWdsView = deserializePartialStateView(stateWithWds, Object.keys(withdrawals).map(Number));
   const blockWithWdsView = getSsz(stateWithWds.forkName).BeaconBlock.toView(blockWithWds);
   //
   //

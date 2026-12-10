@@ -11,7 +11,7 @@ import {
 } from '../../helpers/proofs.js';
 import type { InvolvedKeys } from '../../prover/duties/balances.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { getSsz } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { buildBlockRootsProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
@@ -29,7 +29,7 @@ async function buildBalanceProofPayloads(): Promise<ProcessBalanceProofInputStru
   const { balanceHeader, recentHeader, rootsTimestamp, balanceState, recentState, keys } =
     workerData as BuildBalanceProofArgs;
   const blockRootsProof = await buildBlockRootsProof(recentState, balanceHeader);
-  const stateView = getSsz(balanceState.forkName).BeaconState.deserializeToView(balanceState.bodyBytes);
+  const stateView = deserializePartialStateView(balanceState, Object.keys(keys).map(Number));
 
   const payloads: ProcessBalanceProofInputStruct[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {
