@@ -16,20 +16,20 @@ import { WorkerLogger } from '../worker-logger.js';
 
 export type BuildWithdrawnProofArgs = {
   currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
+  rootsTimestamp: number;
   state: State;
   keys: InvolvedKeys;
   epoch: number;
 };
 
 async function buildWithdrawnProofPayloads(): Promise<ProcessWithdrawnInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, keys, epoch } = workerData as BuildWithdrawnProofArgs;
+  const { currentHeader, rootsTimestamp, state, keys, epoch } = workerData as BuildWithdrawnProofArgs;
   const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
 
   const payloads: ProcessWithdrawnInputStruct[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {
     const valIndexNum = Number(valIndex);
-    const validator = stateView.validators.getReadonly(valIndexNum);
+    const validator = stateView.validators.get(valIndexNum);
     if (toHex(validator.pubkey) !== keyInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -63,7 +63,7 @@ async function buildWithdrawnProofPayloads(): Promise<ProcessWithdrawnInputStruc
       },
       recentBlock: {
         header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        rootsTimestamp: BigInt(rootsTimestamp),
       },
     });
   }

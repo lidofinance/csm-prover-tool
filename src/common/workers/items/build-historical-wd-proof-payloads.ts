@@ -6,6 +6,7 @@ import type { ProcessHistoricalWithdrawalInputStruct } from '../../contracts/str
 import {
   generateValidatorProof,
   generateWithdrawalProof,
+  getWithdrawalView,
   toBeaconHeaderStruct,
   toHex,
   toValidatorStruct,
@@ -22,7 +23,7 @@ import { WorkerLogger } from '../worker-logger.js';
 export type BuildHistoricalWithdrawalProofArgs = {
   headerWithWds: BlockHeaderResponse;
   finalHeader: BlockHeaderResponse;
-  nextToFinalizedHeaderTimestamp: number;
+  rootsTimestamp: number;
   finalizedState: State;
   summaryState: State;
   stateWithWds: State;
@@ -37,7 +38,7 @@ async function buildHistoricalWithdrawalsProofPayloads(): Promise<ProcessHistori
   const {
     headerWithWds,
     finalHeader,
-    nextToFinalizedHeaderTimestamp,
+    rootsTimestamp,
     finalizedState,
     summaryState,
     stateWithWds,
@@ -66,7 +67,7 @@ async function buildHistoricalWithdrawalsProofPayloads(): Promise<ProcessHistori
   //
   const payloads = [];
   for (const [valIndex, keyWithWithdrawalInfo] of Object.entries(withdrawals)) {
-    const validator = stateWithWdsView.validators.getReadonly(Number(valIndex));
+    const validator = stateWithWdsView.validators.get(Number(valIndex));
     if (toHex(validator.pubkey) != keyWithWithdrawalInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -105,9 +106,7 @@ async function buildHistoricalWithdrawalsProofPayloads(): Promise<ProcessHistori
       stateWithWdsView.hashTreeRoot(),
       withdrawalProof.gindex,
       withdrawalProof.witnesses,
-      blockWithWdsView.body.executionPayload.withdrawals
-        .getReadonly(keyWithWithdrawalInfo.withdrawal.offset)
-        .hashTreeRoot(),
+      getWithdrawalView(stateWithWdsView, blockWithWdsView, keyWithWithdrawalInfo.withdrawal.offset).hashTreeRoot(),
     );
     payloads.push({
       withdrawal: {
@@ -124,7 +123,7 @@ async function buildHistoricalWithdrawalsProofPayloads(): Promise<ProcessHistori
       },
       recentBlock: {
         header: toBeaconHeaderStruct(finalHeader),
-        rootsTimestamp: BigInt(nextToFinalizedHeaderTimestamp),
+        rootsTimestamp: BigInt(rootsTimestamp),
       },
       withdrawalBlock: {
         header: toBeaconHeaderStruct(headerWithWds),

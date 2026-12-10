@@ -83,7 +83,7 @@ export class ProveCommand extends CommandRunner {
           this.ensureClBlock(this.options.clBlock);
           if (this.verifier.isCurated) {
             const { root: withdrawnBlockRoot } = await this.consensus.getBeaconHeader(this.options.clBlock);
-            sentCount = await this.prover.handleWithdrawnInBlock(withdrawnBlockRoot, finalizedHeader, () => ({
+            sentCount = await this.prover.handleWithdrawnInBlock(withdrawnBlockRoot, () => ({
               [this.options.validatorIndex]: this.getSelectedKeyInfo(),
             }));
             break;
@@ -93,7 +93,6 @@ export class ProveCommand extends CommandRunner {
           sentCount = await this.prover.handleWithdrawalsInBlock(
             withdrawalBlockRoot,
             withdrawalBlockInfo,
-            finalizedHeader,
             this.keyInfoFn,
           );
           break;
@@ -104,7 +103,7 @@ export class ProveCommand extends CommandRunner {
         case 'slashing':
           this.ensureClBlock(this.options.clBlock);
           const slashingBlockInfo = await this.consensus.getBlockInfo(this.options.clBlock);
-          sentCount = await this.prover.handleSlashingsInBlock(slashingBlockInfo, finalizedHeader, this.keyInfoFn);
+          sentCount = await this.prover.handleSlashingsInBlock(slashingBlockInfo, this.keyInfoFn);
           break;
         case 'balance':
           this.ensureClBlock(this.options.clBlock);
@@ -112,7 +111,7 @@ export class ProveCommand extends CommandRunner {
             throw new Error('Balance change proving is not supported for this module');
           }
           const { root: balanceBlockRoot } = await this.consensus.getBeaconHeader(this.options.clBlock);
-          sentCount = await this.prover.handleBalanceChangesInBlock(balanceBlockRoot, finalizedHeader, () => ({
+          sentCount = await this.prover.handleBalanceChangesInBlock(balanceBlockRoot, () => ({
             [this.options.validatorIndex]: this.getSelectedKeyInfo(),
           }));
           break;

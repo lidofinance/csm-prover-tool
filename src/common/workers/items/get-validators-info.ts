@@ -37,7 +37,7 @@ async function getValidatorsInfo(): Promise<GetValidatorsInfoResult> {
 
   for (const i of indices) {
     if (i >= totalValLength) continue;
-    const v = validatorsView.getReadonly(i);
+    const v = validatorsView.get(i);
     validators[i] = {
       balance: BigInt(balancesView.get(i)),
       slashed: v.slashed,

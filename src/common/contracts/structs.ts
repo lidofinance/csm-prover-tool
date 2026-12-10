@@ -62,12 +62,6 @@ export type ProcessSlashedInputStruct = {
   recentBlock: RecentHeaderWitnessStruct;
 };
 
-export type ProcessWithdrawalInputStruct = {
-  withdrawal: WithdrawalWitnessStruct;
-  validator: ValidatorWitnessStruct;
-  withdrawalBlock: RecentHeaderWitnessStruct;
-};
-
 export type ProcessHistoricalWithdrawalInputStruct = {
   withdrawal: WithdrawalWitnessStruct;
   validator: ValidatorWitnessStruct;
@@ -77,6 +71,7 @@ export type ProcessHistoricalWithdrawalInputStruct = {
 
 export type ProcessBalanceProofInputStruct = {
   recentBlock: RecentHeaderWitnessStruct;
+  balanceBlock: HistoricalHeaderWitnessStruct;
   validator: ValidatorWitnessStruct;
   balance: BalanceWitnessStruct;
 };

@@ -114,7 +114,7 @@ export class DaemonService implements OnModuleInit {
       await sleep(SLOT_MS);
       return;
     }
-    await this.processNextRoot(finalizedHeader, nextRoot);
+    await this.processNextRoot(nextRoot);
   }
 
   private isFinalizedHeaderChanged(finalizedHeader: BlockHeaderResponse): boolean {
@@ -129,8 +129,8 @@ export class DaemonService implements OnModuleInit {
 
   @SingletonTask()
   @TrackTask('process-next-root')
-  private async processNextRoot(finalizedHeader: BlockHeaderResponse, nextRoot: string) {
-    await this.rootsProcessor.processNext(nextRoot, finalizedHeader);
+  private async processNextRoot(nextRoot: string) {
+    await this.rootsProcessor.processNext(nextRoot);
   }
 
   @SingletonTask()

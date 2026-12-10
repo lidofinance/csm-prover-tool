@@ -21,7 +21,6 @@ import type {
   ProcessHistoricalBalanceProofInputStruct,
   ProcessHistoricalWithdrawalInputStruct,
   ProcessSlashedInputStruct,
-  ProcessWithdrawalInputStruct,
   ProcessWithdrawnInputStruct,
 } from '../contracts/structs.js';
 
@@ -51,7 +50,7 @@ export class WorkersService {
 
   public async getGeneralWithdrawalProofPayloads(
     args: BuildGeneralWithdrawalProofArgs,
-  ): Promise<ProcessWithdrawalInputStruct[]> {
+  ): Promise<ProcessHistoricalWithdrawalInputStruct[]> {
     return await this._run('build-general-wd-proof-payloads', args);
   }
 

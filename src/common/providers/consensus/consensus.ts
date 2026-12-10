@@ -6,7 +6,6 @@ import { oraPromise as spinnerFor } from 'ora';
 import { DownloadProgress } from './download-progress.js';
 import { type SupportedBlock, type SupportedForkKey, getSsz, parseFork } from './forks.js';
 import {
-  type BeaconHeadersByParentRootResponse,
   type BlockHeaderResponse,
   type BlockId,
   type StateId,
@@ -41,6 +40,7 @@ type BeaconConfig = {
   MAX_EFFECTIVE_BALANCE_ELECTRA: string;
   MIN_ACTIVATION_BALANCE: string;
   SLOTS_PER_HISTORICAL_ROOT: string;
+  MIN_VALIDATOR_WITHDRAWABILITY_DELAY: string;
 };
 
 const isCacheableConsensusId = (id: string | number): boolean => {
@@ -80,7 +80,7 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     genesis: 'eth/v1/beacon/genesis',
     blockInfo: (blockId: BlockId): string => `eth/v2/beacon/blocks/${blockId}`,
     beaconHeader: (blockId: BlockId): string => `eth/v1/beacon/headers/${blockId}`,
-    beaconHeadersByParentRoot: (parentRoot: RootHex): string => `eth/v1/beacon/headers?parent_root=${parentRoot}`,
+    executionPayloadEnvelope: (blockId: BlockId): string => `eth/v1/beacon/execution_payload_envelopes/${blockId}`,
     state: (stateId: StateId): string => `eth/v2/debug/beacon/states/${stateId}`,
   };
 
@@ -163,21 +163,18 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     );
   }
 
-  public async getBeaconHeadersByParentRoot(parentRoot: RootHex): Promise<BeaconHeadersByParentRootResponse> {
+  public async getExecutionPayloadEnvelope(blockRoot: RootHex) {
     return await this.retryRequest(async (baseUrl) => {
-      const { body } = await this.baseGet(baseUrl, this.endpoints.beaconHeadersByParentRoot(parentRoot));
-      const jsonBody = (await body.json()) as { finalized: boolean; data: BlockHeaderResponseJson[] };
-      return {
-        finalized: jsonBody.finalized,
-        data: jsonBody.data.map((item) => {
-          const header = ssz.phase0.SignedBeaconBlockHeader.fromJson(item.header);
-          const root = toRootHex(ssz.phase0.BeaconBlockHeader.hashTreeRoot(header.message));
-          if (toRootHex(header.message.parentRoot) !== parentRoot.toLowerCase()) {
-            throw new Error(`Header [${item.root}] is not a child of [${parentRoot}]`);
-          }
-          return { ...item, root, finalized: jsonBody.finalized, header };
-        }),
-      };
+      const { body } = await this.baseGet(baseUrl, this.endpoints.executionPayloadEnvelope(blockRoot));
+      const json = (await body.json()) as { version: string; execution_optimistic: boolean; data: unknown };
+      if (json.version !== 'gloas' || json.execution_optimistic) {
+        throw new Error(`Execution payload envelope [${blockRoot}] is not validated Gloas data`);
+      }
+      const envelope = ssz.gloas.SignedExecutionPayloadEnvelope.fromJson(json.data);
+      if (toRootHex(envelope.message.beaconBlockRoot) !== blockRoot.toLowerCase()) {
+        throw new Error(`Execution payload envelope does not match beacon block [${blockRoot}]`);
+      }
+      return envelope.message;
     });
   }
 

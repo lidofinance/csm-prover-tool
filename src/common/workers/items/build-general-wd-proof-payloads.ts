@@ -1,9 +1,10 @@
 import { parentPort, workerData } from 'node:worker_threads';
 
-import type { ProcessWithdrawalInputStruct } from '../../contracts/structs.js';
+import type { ProcessHistoricalWithdrawalInputStruct } from '../../contracts/structs.js';
 import {
   generateValidatorProof,
   generateWithdrawalProof,
+  getWithdrawalView,
   toBeaconHeaderStruct,
   toHex,
   toValidatorStruct,
@@ -14,31 +15,43 @@ import type { InvolvedKeysWithWithdrawal } from '../../prover/duties/withdrawals
 import type { State } from '../../providers/consensus/consensus.js';
 import { type SupportedBlock, getSsz } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
+import { buildBlockRootsProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
 
 export type BuildGeneralWithdrawalProofArgs = {
-  currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
-  state: State;
-  currentBlock: SupportedBlock;
+  withdrawalHeader: BlockHeaderResponse;
+  recentHeader: BlockHeaderResponse;
+  rootsTimestamp: number;
+  withdrawalState: State;
+  recentState: State;
+  withdrawalBlock: SupportedBlock;
   withdrawals: InvolvedKeysWithWithdrawal;
   epoch: number;
 };
 
-async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawalInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, currentBlock, withdrawals, epoch } =
-    workerData as BuildGeneralWithdrawalProofArgs;
+async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessHistoricalWithdrawalInputStruct[]> {
+  const {
+    withdrawalHeader,
+    recentHeader,
+    rootsTimestamp,
+    withdrawalState,
+    recentState,
+    withdrawalBlock,
+    withdrawals,
+    epoch,
+  } = workerData as BuildGeneralWithdrawalProofArgs;
+  const blockRootsProof = await buildBlockRootsProof(recentState, withdrawalHeader);
   //
   // Get views
   //
-  const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
-  const currentBlockView = getSsz(state.forkName).BeaconBlock.toView(currentBlock);
+  const stateView = getSsz(withdrawalState.forkName).BeaconState.deserializeToView(withdrawalState.bodyBytes);
+  const withdrawalBlockView = getSsz(withdrawalState.forkName).BeaconBlock.toView(withdrawalBlock);
   //
   //
   //
   const payloads = [];
   for (const [valIndex, keyWithWithdrawalInfo] of Object.entries(withdrawals)) {
-    const validator = stateView.validators.getReadonly(Number(valIndex));
+    const validator = stateView.validators.get(Number(valIndex));
     if (toHex(validator.pubkey) != keyWithWithdrawalInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -62,7 +75,7 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawal
     WorkerLogger.log('Generating withdrawal proof');
     const withdrawalProof = await generateWithdrawalProof(
       stateView,
-      currentBlockView,
+      withdrawalBlockView,
       keyWithWithdrawalInfo.withdrawal.offset,
     );
     WorkerLogger.log('Verifying validator proof locally');
@@ -72,9 +85,7 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawal
       stateView.hashTreeRoot(),
       withdrawalProof.gindex,
       withdrawalProof.witnesses,
-      currentBlockView.body.executionPayload.withdrawals
-        .getReadonly(keyWithWithdrawalInfo.withdrawal.offset)
-        .hashTreeRoot(),
+      getWithdrawalView(stateView, withdrawalBlockView, keyWithWithdrawalInfo.withdrawal.offset).hashTreeRoot(),
     );
     payloads.push({
       withdrawal: {
@@ -89,9 +100,13 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawal
         object: toValidatorStruct(validator),
         proof: validatorProof.witnesses.map(toHex),
       },
+      recentBlock: {
+        header: toBeaconHeaderStruct(recentHeader),
+        rootsTimestamp: BigInt(rootsTimestamp),
+      },
       withdrawalBlock: {
-        header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        header: toBeaconHeaderStruct(withdrawalHeader),
+        proof: blockRootsProof.witnesses.map(toHex),
       },
     });
   }

@@ -8,7 +8,7 @@ import type { State } from './consensus.js';
 // ssz hashes through this package's global hasher; the default noble one is ~5x slower on a full state.
 setHasher(hasher);
 
-const SUPPORTED_FORKS = [ForkName.capella, ForkName.deneb, ForkName.electra, ForkName.fulu] as const;
+const SUPPORTED_FORKS = [ForkName.capella, ForkName.deneb, ForkName.electra, ForkName.fulu, ForkName.gloas] as const;
 
 export type SupportedForkKey = (typeof SUPPORTED_FORKS)[number];
 type ForkSsz = ReturnType<typeof sszTypesFor<SupportedForkKey>>;
@@ -20,6 +20,7 @@ export type SupportedStateView = ReturnType<ForkSsz['BeaconState']['toView']>;
 export type SupportedWithdrawal = ReturnType<ForkSsz['Withdrawal']['fromJson']>;
 export type SupportedValidatorView = ReturnType<ForkSsz['Validator']['toView']>;
 export type SupportedBlockRootsView = SupportedStateView['blockRoots'];
+type GloasBlock = ReturnType<ReturnType<typeof sszTypesFor<ForkName.gloas>>['BeaconBlock']['fromJson']>;
 
 export function parseFork(forkName: string): SupportedForkKey {
   if (!(SUPPORTED_FORKS as readonly string[]).includes(forkName)) {
@@ -40,4 +41,8 @@ export function getStateFieldsBytes(state: State): Record<keyof StateFields, Uin
   return Object.fromEntries(
     stateType.fieldsEntries.map(({ fieldName }, i) => [fieldName, bodyBytes.subarray(ranges[i].start, ranges[i].end)]),
   ) as Record<keyof StateFields, Uint8Array>;
+}
+
+export function isGloasBlock(block: SupportedBlock): block is GloasBlock {
+  return 'signedExecutionPayloadBid' in block.body;
 }

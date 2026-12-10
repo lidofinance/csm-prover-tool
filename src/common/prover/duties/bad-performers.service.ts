@@ -17,6 +17,7 @@ import type { SupportedBlock } from '../../providers/consensus/forks.js';
 import { Execution } from '../../providers/execution/execution.js';
 import { Ipfs } from '../../providers/ipfs/ipfs.js';
 import type { FullKeyInfo, FullKeyInfoByPubKeyFn } from '../types.js';
+import { getExecutionBlockNumber } from '../utils/execution-block-number.js';
 
 export type InvolvedKeysWithBadPerformance = (FullKeyInfo & { leafIndex: number; strikesData: number[] })[];
 
@@ -105,7 +106,7 @@ export class BadPerformersService {
   }
 
   private async prepareStrikesTreeForProcessing(headBlockInfo: SupportedBlock): Promise<boolean> {
-    const blockNumber = BigInt(headBlockInfo.body.executionPayload.blockNumber);
+    const blockNumber = await getExecutionBlockNumber(this.execution, headBlockInfo);
     const strikesTree = await this.getStrikesTree(blockNumber);
     if (!strikesTree) return false;
     const thresholds = await this.getStrikesThresholds(blockNumber);

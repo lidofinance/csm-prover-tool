@@ -13,23 +13,28 @@ import type { InvolvedKeys } from '../../prover/duties/balances.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
 import { getSsz } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
+import { buildBlockRootsProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
 
 export type BuildBalanceProofArgs = {
-  currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
-  state: State;
+  balanceHeader: BlockHeaderResponse;
+  recentHeader: BlockHeaderResponse;
+  rootsTimestamp: number;
+  balanceState: State;
+  recentState: State;
   keys: InvolvedKeys;
 };
 
 async function buildBalanceProofPayloads(): Promise<ProcessBalanceProofInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, keys } = workerData as BuildBalanceProofArgs;
-  const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
+  const { balanceHeader, recentHeader, rootsTimestamp, balanceState, recentState, keys } =
+    workerData as BuildBalanceProofArgs;
+  const blockRootsProof = await buildBlockRootsProof(recentState, balanceHeader);
+  const stateView = getSsz(balanceState.forkName).BeaconState.deserializeToView(balanceState.bodyBytes);
 
   const payloads: ProcessBalanceProofInputStruct[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {
     const valIndexNum = Number(valIndex);
-    const validator = stateView.validators.getReadonly(valIndexNum);
+    const validator = stateView.validators.get(valIndexNum);
     if (toHex(validator.pubkey) !== keyInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -50,8 +55,12 @@ async function buildBalanceProofPayloads(): Promise<ProcessBalanceProofInputStru
 
     payloads.push({
       recentBlock: {
-        header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        header: toBeaconHeaderStruct(recentHeader),
+        rootsTimestamp: BigInt(rootsTimestamp),
+      },
+      balanceBlock: {
+        header: toBeaconHeaderStruct(balanceHeader),
+        proof: blockRootsProof.witnesses.map(toHex),
       },
       validator: {
         index: BigInt(valIndexNum),
