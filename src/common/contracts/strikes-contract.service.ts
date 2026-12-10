@@ -86,13 +86,13 @@ export class StrikesContract {
   }
 
   public async sendBadPerformanceProof(payload: BadPerformerProofPayload): Promise<void> {
-    const singleWithdrawalFee = await this.getRequestFee();
-    const withdrawalFee = BigInt(payload.keyStrikesList.length) * singleWithdrawalFee;
-    this.logger.log(
-      `Sending bad performance proof for ${payload.keyStrikesList.length} keys with total fee: ${formatGwei(withdrawalFee)} Gwei`,
-    );
-    await this.execution.execute((sender) =>
-      this.contract.simulate.processBadPerformanceProof(
+    await this.execution.execute(async (sender) => {
+      const singleWithdrawalFee = await this.getRequestFee();
+      const withdrawalFee = BigInt(payload.keyStrikesList.length) * singleWithdrawalFee;
+      this.logger.log(
+        `Sending bad performance proof for ${payload.keyStrikesList.length} keys with total fee: ${formatGwei(withdrawalFee)} Gwei`,
+      );
+      return this.contract.simulate.processBadPerformanceProof(
         [
           payload.keyStrikesList,
           payload.proof,
@@ -100,8 +100,8 @@ export class StrikesContract {
           zeroAddress, // msg.sender will be used as a refund recipient
         ],
         { ...sender, value: withdrawalFee },
-      ),
-    );
+      );
+    });
   }
 
   public async getExitPenaltiesAddress(): Promise<Address> {
