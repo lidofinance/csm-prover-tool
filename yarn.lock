@@ -649,13 +649,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@chainsafe/ssz@npm:^1.8.0":
-  version: 1.8.1
-  resolution: "@chainsafe/ssz@npm:1.8.1"
+"@chainsafe/ssz@npm:^1.9.1":
+  version: 1.9.4
+  resolution: "@chainsafe/ssz@npm:1.9.4"
   dependencies:
     "@chainsafe/as-sha256": "npm:"
     "@chainsafe/persistent-merkle-tree": "npm:"
-  checksum: 10c0/bb76667eb150924366e73f28e5a98d54433742371cd453504cab616e9963eac83f67af75ae5ba37fb40ebc16044a251dfe82d7d630afd86d49d95913a5a38e34
+  checksum: 10c0/c20c7ea2b812f63a65b5cf30d6147d08a87a216bf53e8c0565fb7895a8ff3d0b45b69c2234e45e0b8ce58584af8760d0b25001ccbfef5e8e780df834446790f8
   languageName: node
   linkType: hard
 
@@ -1794,21 +1794,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@lodestar/params@npm:^1.49.0":
-  version: 1.49.0
-  resolution: "@lodestar/params@npm:1.49.0"
-  checksum: 10c0/0ab3272a6b09cfb0a86215bb4cbb69f5145c4702a3d5802279615e753667ed175fd348004838fb2a0840e993267665e0ab24342ba3516f21ddf3929a5161eb95
+"@lodestar/params@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "@lodestar/params@npm:2.0.0"
+  checksum: 10c0/450650ad7945d5ef463932f538b57ac0b145031ed4a63338da4dbfe410c708943da33e2dc6274acc6d0e3940f4fc23b683d7f0dd53763d9b9ea299c0c4b82984
   languageName: node
   linkType: hard
 
-"@lodestar/types@npm:^1.49.0":
-  version: 1.49.0
-  resolution: "@lodestar/types@npm:1.49.0"
+"@lodestar/types@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "@lodestar/types@npm:2.0.0"
   dependencies:
-    "@chainsafe/ssz": "npm:^1.8.0"
-    "@lodestar/params": "npm:^1.49.0"
+    "@chainsafe/ssz": "npm:^1.9.1"
+    "@lodestar/params": "npm:^2.0.0"
     ethereum-cryptography: "npm:^2.0.0"
-  checksum: 10c0/e23faca8965d8bb5e3b28f39f1f95c0575cb4b09ffafbf74d7a12c784569913099a9a7ace750d3e6ad96b7e15731d2b4737fabce351f9dee8383459defe5881d
+  checksum: 10c0/7fcedda6cd6498b83c635b22d9ac8d51edeb32d73630eafb2130abfb4f4b637830cfa0dfd549118ea5c87f4e832c280046c4dc8efafac739408a980af7ad2890
   languageName: node
   linkType: hard
 
@@ -5111,9 +5111,9 @@ __metadata:
   resolution: "csm-prover-tool@workspace:."
   dependencies:
     "@chainsafe/persistent-merkle-tree": "npm:^1.3.1"
-    "@chainsafe/ssz": "npm:^1.8.0"
-    "@lodestar/params": "npm:^1.49.0"
-    "@lodestar/types": "npm:^1.49.0"
+    "@chainsafe/ssz": "npm:^1.9.1"
+    "@lodestar/params": "npm:^2.0.0"
+    "@lodestar/types": "npm:^2.0.0"
     "@nestjs/cli": "npm:^11.0.24"
     "@nestjs/common": "npm:^11.2.7"
     "@nestjs/config": "npm:^12.0.1"
