@@ -8,6 +8,7 @@ import { toRootHex } from '../../common/helpers/proofs.js';
 import { type AppLogger } from '../../common/logger/app-logger.type.js';
 import { Consensus } from '../../common/providers/consensus/consensus.js';
 import { type BlockHeaderResponse } from '../../common/providers/consensus/response.interface.js';
+import { Execution } from '../../common/providers/execution/execution.js';
 
 const toVerifiedRootSlot = (header: BlockHeaderResponse): VerifiedRootSlot => ({
   blockRoot: header.root,
@@ -21,14 +22,15 @@ export class RootsProvider {
     @Inject(WINSTON_MODULE_NEST_PROVIDER) protected readonly logger: AppLogger,
     protected readonly config: ConfigService,
     protected readonly consensus: Consensus,
+    protected readonly execution: Execution,
     protected readonly rootsStack: RootsStack,
   ) {}
 
   public async getNext(finalizedHeader: BlockHeaderResponse): Promise<RootHex | undefined> {
     const lastProcessed = this.rootsStack.getLastProcessed();
     if (!lastProcessed) {
-      // Cold start: skip possible further lag gate (candidate = finalizedHeader.root).
-      return this.getKnown(finalizedHeader);
+      // Cold start: skip possible further lag gate (candidate = parent of the EL horizon root).
+      return await this.getKnown();
     }
 
     const finalized = await this.withProcessingLag(toVerifiedRootSlot(finalizedHeader));
@@ -55,6 +57,7 @@ export class RootsProvider {
     if (stacked) {
       // Checked from lastProcessed down: a stacked root above it would move lastProcessed over unprocessed roots
       if (await this.isOnFinalizedChain(stacked, rootAtSlot)) {
+        if (!(await this.isProvable(stacked))) return undefined;
         this.logger.warn(`Next root to process [${stacked.blockRoot}]. Taken from 📚 stack of unprocessed roots`);
         return stacked.blockRoot;
       }
@@ -65,18 +68,30 @@ export class RootsProvider {
     }
 
     if (!childOfRootAtSlot) return undefined;
+    if (!(await this.isProvable(childOfRootAtSlot))) return undefined;
     this.logger.log(`⏭️ Next root to process [${childOfRootAtSlot.blockRoot}]. Child of last processed`);
     return childOfRootAtSlot.blockRoot;
   }
 
-  private getKnown(finalizedHeader: BlockHeaderResponse): RootHex {
+  // A proof anchors to the finalized EL block's parent beacon root, whose block_roots must already hold the root
+  private async isProvable(rootSlot: RootSlot): Promise<boolean> {
+    const { root: horizonRoot } = await this.execution.getFinalizedBeaconAnchor();
+    const horizonSlot = Number((await this.consensus.getBeaconHeader(horizonRoot)).header.message.slot);
+    if (rootSlot.slotNumber < horizonSlot) return true;
+    this.logger.log(`⏳ Root slot ${rootSlot.slotNumber} is not provable yet; EL horizon is ${horizonSlot}`);
+    return false;
+  }
+
+  private async getKnown(): Promise<RootHex> {
     const configured = this.config.get('START_ROOT')?.toLowerCase();
     if (configured) {
       this.logger.log(`No processed roots. Start from ⚙️ configured root [${configured}]`);
       return configured;
     }
-    this.logger.log(`No processed roots. Start from 💎 last finalized root [${finalizedHeader.root}]`);
-    return finalizedHeader.root;
+    const { root: horizonRoot } = await this.execution.getFinalizedBeaconAnchor();
+    const parentRoot = toRootHex((await this.consensus.getBlockInfo(horizonRoot)).parentRoot);
+    this.logger.log(`No processed roots. Start from 🔐 parent of EL proof horizon [${parentRoot}]`);
+    return parentRoot;
   }
 
   // A backup instance treats the root ROOTS_PROCESSING_LAG_SLOTS below finalized as the finalized one

@@ -19,9 +19,11 @@ import {
   PrometheusService,
 } from '../../common/prometheus/index.js';
 import type { FullKeyInfo, KeyInfo } from '../../common/prover/types.js';
+import { getExecutionBlockNumber } from '../../common/prover/utils/execution-block-number.js';
 import { Consensus } from '../../common/providers/consensus/consensus.js';
 import type { SupportedBlock } from '../../common/providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../common/providers/consensus/response.interface.js';
+import { Execution } from '../../common/providers/execution/execution.js';
 import { WorkersService } from '../../common/workers/workers.service.js';
 
 type KeysIndexerServiceInfo = {
@@ -46,6 +48,7 @@ export class KeysIndexer implements OnApplicationBootstrap {
     protected readonly workers: WorkersService,
     protected readonly consensus: Consensus,
     protected readonly stakingModule: StakingModuleContract,
+    protected readonly execution: Execution,
   ) {}
 
   public async onApplicationBootstrap(): Promise<void> {
@@ -97,7 +100,7 @@ export class KeysIndexer implements OnApplicationBootstrap {
     const finalizedSlot = Number(finalizedHeader.header.message.slot);
     const stateRoot = toRootHex(finalizedHeader.header.message.stateRoot);
     const finalizedBlock = await this.consensus.getBlockInfo(finalizedHeader.root);
-    const blockNumber = BigInt(finalizedBlock.body.executionPayload.blockNumber);
+    const blockNumber = await getExecutionBlockNumber(this.execution, finalizedBlock);
     // EL is read before the state download so that an EL failure does not cost a state download
     const keysMap = await this.readNewKeys(blockNumber);
 
@@ -160,6 +163,12 @@ export class KeysIndexer implements OnApplicationBootstrap {
   // Validators are appended to the state in index order, so every index below `lastValidatorsCount` was
   // looked up during the last scan. A higher one appeared after it and cannot be judged yet.
   public isTrustedForBlock(blockInfo: SupportedBlock): boolean {
+    if (!this.isTrustedForFullWithdrawals(blockInfo.slot)) {
+      this.logger.warn(
+        '⚠️ Current keys indexer data might not be ready to detect full withdrawal. The root will be processed later again',
+      );
+      return false;
+    }
     const maxIndex = this.maxReferencedValidatorIndex(blockInfo);
     const indexed = this.info.data.lastValidatorsCount;
     if (maxIndex < indexed) return true;
@@ -175,7 +184,6 @@ export class KeysIndexer implements OnApplicationBootstrap {
 
   private maxReferencedValidatorIndex(blockInfo: SupportedBlock): number {
     let max = -1;
-    for (const wd of blockInfo.body.executionPayload.withdrawals) max = Math.max(max, Number(wd.validatorIndex));
     for (const prop of blockInfo.body.proposerSlashings) {
       max = Math.max(max, Number(prop.signedHeader1.message.proposerIndex));
     }
@@ -185,6 +193,15 @@ export class KeysIndexer implements OnApplicationBootstrap {
       for (const i of att.attestation2.attestingIndices) max = Math.max(max, Number(i));
     }
     return max;
+  }
+
+  private isTrustedForFullWithdrawals(slotNumber: Slot): boolean {
+    // We are ok with outdated indexer for detection withdrawal
+    // because of MIN_VALIDATOR_WITHDRAWABILITY_DELAY
+    const MIN_VALIDATOR_WITHDRAWABILITY_DELAY = Number(this.consensus.beaconConfig.MIN_VALIDATOR_WITHDRAWABILITY_DELAY);
+    const safeDelay = this.consensus.epochToSlot(MIN_VALIDATOR_WITHDRAWABILITY_DELAY);
+    if (this.info.data.storageStateSlot >= slotNumber) return true;
+    return slotNumber - this.info.data.storageStateSlot <= safeDelay; // ~27 hours
   }
 
   private filterKeyInfo(keyInfo: KeyInfo | undefined): KeyInfo | undefined {

@@ -1,6 +1,9 @@
 import { parentPort, workerData } from 'node:worker_threads';
 
-import type { ProcessBalanceProofInputStruct } from '../../contracts/structs.js';
+import type {
+  ProcessBalanceProofInputStruct,
+  ProcessHistoricalBalanceProofInputStruct,
+} from '../../contracts/structs.js';
 import {
   generateBalanceProof,
   generateValidatorProof,
@@ -10,26 +13,38 @@ import {
   verifyProof,
 } from '../../helpers/proofs.js';
 import type { InvolvedKeys } from '../../prover/duties/balances.service.js';
+import type { HistoricalSummaryContext } from '../../prover/utils/historical-summary.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { getSsz } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
+import { buildBlockRootsProof, buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
 
 export type BuildBalanceProofArgs = {
-  currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
-  state: State;
+  balanceHeader: BlockHeaderResponse;
+  recentHeader: BlockHeaderResponse;
+  rootsTimestamp: number;
+  balanceState: State;
+  recentState: State;
   keys: InvolvedKeys;
+  summary?: HistoricalSummaryContext;
 };
 
-async function buildBalanceProofPayloads(): Promise<ProcessBalanceProofInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, keys } = workerData as BuildBalanceProofArgs;
-  const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
+async function buildBalanceProofPayloads(): Promise<
+  (ProcessBalanceProofInputStruct | ProcessHistoricalBalanceProofInputStruct)[]
+> {
+  const { balanceHeader, recentHeader, rootsTimestamp, balanceState, recentState, keys, summary } =
+    workerData as BuildBalanceProofArgs;
+  const blockProof = summary
+    ? await buildHistoricalStateProof(recentState, summary)
+    : await buildBlockRootsProof(recentState, balanceHeader);
+  const block = { header: toBeaconHeaderStruct(balanceHeader), proof: blockProof.witnesses.map(toHex) };
+  const stateView = deserializePartialStateView(balanceState, Object.keys(keys).map(Number));
 
-  const payloads: ProcessBalanceProofInputStruct[] = [];
+  const payloads: (ProcessBalanceProofInputStruct | ProcessHistoricalBalanceProofInputStruct)[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {
     const valIndexNum = Number(valIndex);
-    const validator = stateView.validators.getReadonly(valIndexNum);
+    const validator = stateView.validators.get(valIndexNum);
     if (toHex(validator.pubkey) !== keyInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -50,9 +65,10 @@ async function buildBalanceProofPayloads(): Promise<ProcessBalanceProofInputStru
 
     payloads.push({
       recentBlock: {
-        header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        header: toBeaconHeaderStruct(recentHeader),
+        rootsTimestamp: BigInt(rootsTimestamp),
       },
+      ...(summary ? { historicalBlock: block } : { balanceBlock: block }),
       validator: {
         index: BigInt(valIndexNum),
         nodeOperatorId: keyInfo.operatorId,

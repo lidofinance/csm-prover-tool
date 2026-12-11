@@ -90,6 +90,14 @@ export class Execution {
     return await this.client.getBlockNumber({ cacheTime: 0 });
   }
 
+  public async getFinalizedBeaconAnchor(): Promise<{ root: Hex; timestamp: number }> {
+    const { parentBeaconBlockRoot, timestamp } = await this.client.getBlock({ blockTag: 'finalized' });
+    if (!parentBeaconBlockRoot) {
+      throw new Error('Finalized execution block does not contain a parent beacon block root');
+    }
+    return { root: parentBeaconBlockRoot, timestamp: Number(timestamp) };
+  }
+
   public async execute(simulate: Simulate): Promise<void> {
     if (this.isCLI()) {
       return await this.executeCLI(simulate);

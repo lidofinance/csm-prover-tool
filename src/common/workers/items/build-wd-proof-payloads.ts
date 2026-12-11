@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 
-import type { ProcessWithdrawalInputStruct } from '../../contracts/structs.js';
+import type { ProcessHistoricalWithdrawalInputStruct } from '../../contracts/structs.js';
 import {
   generateValidatorProof,
   generateWithdrawalProof,
@@ -11,34 +11,52 @@ import {
   verifyProof,
 } from '../../helpers/proofs.js';
 import type { InvolvedKeysWithWithdrawal } from '../../prover/duties/withdrawals.service.js';
+import type { HistoricalSummaryContext } from '../../prover/utils/historical-summary.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { type SupportedBlock, getSsz } from '../../providers/consensus/forks.js';
+import { type SupportedWithdrawal, deserializePartialStateView, getSsz } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
+import { buildBlockRootsProof, buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
 
-export type BuildGeneralWithdrawalProofArgs = {
-  currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
-  state: State;
-  currentBlock: SupportedBlock;
+export type BuildWithdrawalProofArgs = {
+  withdrawalHeader: BlockHeaderResponse;
+  recentHeader: BlockHeaderResponse;
+  rootsTimestamp: number;
+  withdrawalState: State;
+  recentState: State;
+  blockWithdrawals?: SupportedWithdrawal[];
   withdrawals: InvolvedKeysWithWithdrawal;
   epoch: number;
+  summary?: HistoricalSummaryContext;
 };
 
-async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawalInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, currentBlock, withdrawals, epoch } =
-    workerData as BuildGeneralWithdrawalProofArgs;
+async function buildWithdrawalsProofPayloads(): Promise<ProcessHistoricalWithdrawalInputStruct[]> {
+  const {
+    withdrawalHeader,
+    recentHeader,
+    rootsTimestamp,
+    withdrawalState,
+    recentState,
+    blockWithdrawals,
+    withdrawals,
+    epoch,
+    summary,
+  } = workerData as BuildWithdrawalProofArgs;
+  const blockProof = summary
+    ? await buildHistoricalStateProof(recentState, summary)
+    : await buildBlockRootsProof(recentState, withdrawalHeader);
   //
   // Get views
   //
-  const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
-  const currentBlockView = getSsz(state.forkName).BeaconBlock.toView(currentBlock);
+  const stateView = deserializePartialStateView(withdrawalState, Object.keys(withdrawals).map(Number));
+  const blockWithdrawalsView =
+    blockWithdrawals && getSsz(withdrawalState.forkName).Withdrawals.toView(blockWithdrawals);
   //
   //
   //
   const payloads = [];
   for (const [valIndex, keyWithWithdrawalInfo] of Object.entries(withdrawals)) {
-    const validator = stateView.validators.getReadonly(Number(valIndex));
+    const validator = stateView.validators.get(Number(valIndex));
     if (toHex(validator.pubkey) != keyWithWithdrawalInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -62,7 +80,7 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawal
     WorkerLogger.log('Generating withdrawal proof');
     const withdrawalProof = await generateWithdrawalProof(
       stateView,
-      currentBlockView,
+      blockWithdrawalsView,
       keyWithWithdrawalInfo.withdrawal.offset,
     );
     WorkerLogger.log('Verifying validator proof locally');
@@ -72,9 +90,7 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawal
       stateView.hashTreeRoot(),
       withdrawalProof.gindex,
       withdrawalProof.witnesses,
-      currentBlockView.body.executionPayload.withdrawals
-        .getReadonly(keyWithWithdrawalInfo.withdrawal.offset)
-        .hashTreeRoot(),
+      getSsz(withdrawalState.forkName).Withdrawal.hashTreeRoot(keyWithWithdrawalInfo.withdrawal),
     );
     payloads.push({
       withdrawal: {
@@ -89,16 +105,20 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessWithdrawal
         object: toValidatorStruct(validator),
         proof: validatorProof.witnesses.map(toHex),
       },
+      recentBlock: {
+        header: toBeaconHeaderStruct(recentHeader),
+        rootsTimestamp: BigInt(rootsTimestamp),
+      },
       withdrawalBlock: {
-        header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        header: toBeaconHeaderStruct(withdrawalHeader),
+        proof: blockProof.witnesses.map(toHex),
       },
     });
   }
   return payloads;
 }
 
-buildGeneralWithdrawalsProofPayloads()
+buildWithdrawalsProofPayloads()
   .then((v) => parentPort?.postMessage(v))
   .catch((e) => {
     WorkerLogger.error(e instanceof Error ? (e.stack ?? e.message) : String(e));

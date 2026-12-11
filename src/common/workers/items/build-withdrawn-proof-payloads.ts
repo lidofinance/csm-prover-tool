@@ -10,26 +10,26 @@ import {
 } from '../../helpers/proofs.js';
 import type { InvolvedKeys } from '../../prover/duties/withdrawn.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { getSsz } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { WorkerLogger } from '../worker-logger.js';
 
 export type BuildWithdrawnProofArgs = {
   currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
+  rootsTimestamp: number;
   state: State;
   keys: InvolvedKeys;
   epoch: number;
 };
 
 async function buildWithdrawnProofPayloads(): Promise<ProcessWithdrawnInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, keys, epoch } = workerData as BuildWithdrawnProofArgs;
-  const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
+  const { currentHeader, rootsTimestamp, state, keys, epoch } = workerData as BuildWithdrawnProofArgs;
+  const stateView = deserializePartialStateView(state, Object.keys(keys).map(Number));
 
   const payloads: ProcessWithdrawnInputStruct[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {
     const valIndexNum = Number(valIndex);
-    const validator = stateView.validators.getReadonly(valIndexNum);
+    const validator = stateView.validators.get(valIndexNum);
     if (toHex(validator.pubkey) !== keyInfo.pubKey) {
       WorkerLogger.error(
         `Validator ${valIndex} pubkey mismatch with key from the contract 
@@ -63,7 +63,7 @@ async function buildWithdrawnProofPayloads(): Promise<ProcessWithdrawnInputStruc
       },
       recentBlock: {
         header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        rootsTimestamp: BigInt(rootsTimestamp),
       },
     });
   }

@@ -8,10 +8,8 @@ import { WorkingMode } from '../config/env.validation.js';
 import { type AppLogger } from '../logger/app-logger.type.js';
 import { PrometheusService, TrackWorker } from '../prometheus/index.js';
 import type { BuildBalanceProofArgs } from './items/build-balance-proof-payloads.js';
-import type { BuildGeneralWithdrawalProofArgs } from './items/build-general-wd-proof-payloads.js';
-import type { BuildHistoricalBalanceProofArgs } from './items/build-historical-balance-proof-payloads.js';
-import type { BuildHistoricalWithdrawalProofArgs } from './items/build-historical-wd-proof-payloads.js';
 import type { BuildSlashingProofArgs } from './items/build-slashing-proof-payloads.js';
+import type { BuildWithdrawalProofArgs } from './items/build-wd-proof-payloads.js';
 import type { BuildWithdrawnProofArgs } from './items/build-withdrawn-proof-payloads.js';
 import type { GetNewValidatorKeysArgs, GetNewValidatorKeysResult } from './items/get-new-validator-keys.js';
 import type { GetValidatorsInfoArgs, GetValidatorsInfoResult } from './items/get-validators-info.js';
@@ -21,7 +19,6 @@ import type {
   ProcessHistoricalBalanceProofInputStruct,
   ProcessHistoricalWithdrawalInputStruct,
   ProcessSlashedInputStruct,
-  ProcessWithdrawalInputStruct,
   ProcessWithdrawnInputStruct,
 } from '../contracts/structs.js';
 
@@ -49,26 +46,22 @@ export class WorkersService {
     return await this._run('build-withdrawn-proof-payloads', args);
   }
 
-  public async getGeneralWithdrawalProofPayloads(
-    args: BuildGeneralWithdrawalProofArgs,
-  ): Promise<ProcessWithdrawalInputStruct[]> {
-    return await this._run('build-general-wd-proof-payloads', args);
-  }
-
-  public async getHistoricalWithdrawalProofPayloads(
-    args: BuildHistoricalWithdrawalProofArgs,
+  public async getWithdrawalProofPayloads(
+    args: BuildWithdrawalProofArgs,
   ): Promise<ProcessHistoricalWithdrawalInputStruct[]> {
-    return await this._run('build-historical-wd-proof-payloads', args);
+    return await this._run('build-wd-proof-payloads', args);
   }
 
-  public async getBalanceProofPayloads(args: BuildBalanceProofArgs): Promise<ProcessBalanceProofInputStruct[]> {
+  public async getBalanceProofPayloads(
+    args: Omit<BuildBalanceProofArgs, 'summary'>,
+  ): Promise<ProcessBalanceProofInputStruct[]> {
     return await this._run('build-balance-proof-payloads', args);
   }
 
   public async getHistoricalBalanceProofPayloads(
-    args: BuildHistoricalBalanceProofArgs,
+    args: Required<BuildBalanceProofArgs>,
   ): Promise<ProcessHistoricalBalanceProofInputStruct[]> {
-    return await this._run('build-historical-balance-proof-payloads', args);
+    return await this._run('build-balance-proof-payloads', args);
   }
 
   private async _run<T>(name: string, data: any): Promise<T> {

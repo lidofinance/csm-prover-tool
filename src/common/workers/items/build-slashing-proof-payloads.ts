@@ -10,29 +10,29 @@ import {
 } from '../../helpers/proofs.js';
 import type { InvolvedKeys } from '../../prover/duties/slashings.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { getSsz } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { WorkerLogger } from '../worker-logger.js';
 
 export type BuildSlashingProofArgs = {
   currentHeader: BlockHeaderResponse;
-  nextHeaderTimestamp: number;
+  rootsTimestamp: number;
   state: State;
   slashings: InvolvedKeys;
 };
 
 async function buildSlashingProofPayloads(): Promise<ProcessSlashedInputStruct[]> {
-  const { currentHeader, nextHeaderTimestamp, state, slashings } = workerData as BuildSlashingProofArgs;
+  const { currentHeader, rootsTimestamp, state, slashings } = workerData as BuildSlashingProofArgs;
   //
   // Get views
   //
-  const stateView = getSsz(state.forkName).BeaconState.deserializeToView(state.bodyBytes);
+  const stateView = deserializePartialStateView(state, Object.keys(slashings).map(Number));
   //
   //
   //
   const payloads = [];
   for (const [valIndex, keyInfo] of Object.entries(slashings)) {
-    const validator = stateView.validators.getReadonly(Number(valIndex));
+    const validator = stateView.validators.get(Number(valIndex));
     if (!validator.slashed) {
       WorkerLogger.warn(`Validator ${valIndex} is not slashed in the finalized state. Skipped`);
       continue;
@@ -51,7 +51,7 @@ async function buildSlashingProofPayloads(): Promise<ProcessSlashedInputStruct[]
       },
       recentBlock: {
         header: toBeaconHeaderStruct(currentHeader),
-        rootsTimestamp: BigInt(nextHeaderTimestamp),
+        rootsTimestamp: BigInt(rootsTimestamp),
       },
     });
   }

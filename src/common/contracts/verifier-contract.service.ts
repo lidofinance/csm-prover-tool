@@ -11,7 +11,6 @@ import type {
   ProcessHistoricalBalanceProofInputStruct,
   ProcessHistoricalWithdrawalInputStruct,
   ProcessSlashedInputStruct,
-  ProcessWithdrawalInputStruct,
   ProcessWithdrawnInputStruct,
 } from './structs.js';
 import { ConfigService } from '../config/config.service.js';
@@ -85,7 +84,7 @@ export class VerifierContract {
     await this.execution.execute((sender) => curated.simulate.processWithdrawnProof([payload], sender));
   }
 
-  public async sendWithdrawalProof(payload: ProcessWithdrawalInputStruct): Promise<void> {
+  public async sendWithdrawalProof(payload: ProcessHistoricalWithdrawalInputStruct): Promise<void> {
     await this.execution.execute((sender) => this.contract.simulate.processWithdrawalProof([payload], sender));
   }
 

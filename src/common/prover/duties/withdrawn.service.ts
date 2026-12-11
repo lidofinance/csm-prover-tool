@@ -3,13 +3,12 @@ import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 import { StakingModuleContract } from '../../contracts/staking-module-contract.service.js';
 import { VerifierContract } from '../../contracts/verifier-contract.service.js';
-import { toRootHex } from '../../helpers/proofs.js';
 import { type AppLogger } from '../../logger/app-logger.type.js';
 import { Consensus, type State } from '../../providers/consensus/consensus.js';
-import { type BlockHeaderResponse, firstCanonical } from '../../providers/consensus/response.interface.js';
 import { Execution } from '../../providers/execution/execution.js';
 import { WorkersService } from '../../workers/workers.service.js';
 import type { KeyInfo } from '../types.js';
+import { getExecutionAnchor } from '../utils/execution-anchor.js';
 
 export type InvolvedKeys = { [valIndex: string]: KeyInfo };
 
@@ -64,16 +63,17 @@ export class WithdrawnService {
     return unproven;
   }
 
-  public async sendWithdrawnProofs(finalizedHeader: BlockHeaderResponse, keys: InvolvedKeys): Promise<number> {
+  public async sendWithdrawnProofs(keys: InvolvedKeys): Promise<number> {
     if (!Object.keys(keys).length) return 0;
-    const finalizedState = await this.consensus.getState(toRootHex(finalizedHeader.header.message.stateRoot));
-    const nextHeader = firstCanonical((await this.consensus.getBeaconHeadersByParentRoot(finalizedHeader.root)).data);
-    if (!nextHeader) throw new Error(`Next canonical block header after ${finalizedHeader.root} not found`);
-    const nextHeaderTs = this.consensus.slotToTimestamp(Number(nextHeader.header.message.slot));
+    const {
+      header: finalizedHeader,
+      state: finalizedState,
+      timestamp,
+    } = await getExecutionAnchor(this.execution, this.consensus);
     this.logger.log(`Building withdrawn proof payloads`);
     const payloads = await this.workers.getWithdrawnProofPayloads({
       currentHeader: finalizedHeader,
-      nextHeaderTimestamp: nextHeaderTs,
+      rootsTimestamp: timestamp,
       state: finalizedState,
       keys,
       epoch: this.consensus.slotToEpoch(Number(finalizedHeader.header.message.slot)),

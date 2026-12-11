@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { iterateNodesAtDepth } from '@chainsafe/persistent-merkle-tree';
+import { ProgressiveListCompositeType } from '@chainsafe/ssz';
 import { ssz } from '@lodestar/types';
 
 import { toHex } from '../../helpers/proofs.js';
@@ -33,13 +34,20 @@ async function getNewValidatorKeys(): Promise<GetNewValidatorKeysResult> {
   if (appearedValsCount === 0) {
     return { totalValLength, valKeys: [] };
   }
+  const valKeys = [];
+  // A progressive list has no fixed depth to iterate its nodes at
+  if (validatorsView.type instanceof ProgressiveListCompositeType) {
+    for (let i = lastValidatorsCount; i < totalValLength; i++) {
+      valKeys.push(toHex(validatorsView.get(i).pubkey));
+    }
+    return { totalValLength, valKeys };
+  }
   const iterator = iterateNodesAtDepth(
     validatorsView.type.tree_getChunksNode(validatorsView.node),
     validatorsView.type.chunkDepth,
     lastValidatorsCount,
     appearedValsCount,
   );
-  const valKeys = [];
   for (let i = lastValidatorsCount; i < totalValLength; i++) {
     const node = iterator.next().value;
     const v = validatorsView.type.elementType.tree_toValue(node);
