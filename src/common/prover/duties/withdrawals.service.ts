@@ -121,7 +121,7 @@ export class WithdrawalsService {
       rootsTimestamp,
       withdrawalState: state,
       recentState,
-      withdrawalBlock: blockInfo,
+      blockWithdrawals: isGloasBlock(blockInfo) ? undefined : blockInfo.body.executionPayload.withdrawals,
       withdrawals,
       epoch: this.consensus.slotToEpoch(Number(blockHeader.header.message.slot)),
     });
@@ -152,7 +152,7 @@ export class WithdrawalsService {
       rootsTimestamp,
       withdrawalState: state,
       recentState: finalizedState,
-      withdrawalBlock: blockInfo,
+      blockWithdrawals: isGloasBlock(blockInfo) ? undefined : blockInfo.body.executionPayload.withdrawals,
       withdrawals,
       epoch: this.consensus.slotToEpoch(Number(blockHeader.header.message.slot)),
       summary,

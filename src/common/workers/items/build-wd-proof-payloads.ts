@@ -13,7 +13,7 @@ import {
 import type { InvolvedKeysWithWithdrawal } from '../../prover/duties/withdrawals.service.js';
 import type { HistoricalSummaryContext } from '../../prover/utils/historical-summary.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { type SupportedBlock, deserializePartialStateView, getSsz } from '../../providers/consensus/forks.js';
+import { type SupportedWithdrawal, deserializePartialStateView, getSsz } from '../../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { buildBlockRootsProof, buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
@@ -24,7 +24,7 @@ export type BuildWithdrawalProofArgs = {
   rootsTimestamp: number;
   withdrawalState: State;
   recentState: State;
-  withdrawalBlock: SupportedBlock;
+  blockWithdrawals?: SupportedWithdrawal[];
   withdrawals: InvolvedKeysWithWithdrawal;
   epoch: number;
   summary?: HistoricalSummaryContext;
@@ -37,7 +37,7 @@ async function buildWithdrawalsProofPayloads(): Promise<ProcessHistoricalWithdra
     rootsTimestamp,
     withdrawalState,
     recentState,
-    withdrawalBlock,
+    blockWithdrawals,
     withdrawals,
     epoch,
     summary,
@@ -49,7 +49,8 @@ async function buildWithdrawalsProofPayloads(): Promise<ProcessHistoricalWithdra
   // Get views
   //
   const stateView = deserializePartialStateView(withdrawalState, Object.keys(withdrawals).map(Number));
-  const withdrawalBlockView = getSsz(withdrawalState.forkName).BeaconBlock.toView(withdrawalBlock);
+  const blockWithdrawalsView =
+    blockWithdrawals && getSsz(withdrawalState.forkName).Withdrawals.toView(blockWithdrawals);
   //
   //
   //
@@ -79,7 +80,7 @@ async function buildWithdrawalsProofPayloads(): Promise<ProcessHistoricalWithdra
     WorkerLogger.log('Generating withdrawal proof');
     const withdrawalProof = await generateWithdrawalProof(
       stateView,
-      withdrawalBlockView,
+      blockWithdrawalsView,
       keyWithWithdrawalInfo.withdrawal.offset,
     );
     WorkerLogger.log('Verifying validator proof locally');

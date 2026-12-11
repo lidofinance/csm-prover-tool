@@ -10,11 +10,10 @@ import type { BeaconBlockHeaderStruct, ValidatorStruct, WithdrawalStruct } from 
 import { epochToBigInt } from '../providers/consensus/epoch.js';
 import {
   type SupportedBlockRootsView,
-  type SupportedBlockView,
   type SupportedStateView,
   type SupportedValidatorView,
   type SupportedWithdrawal,
-  isGloasBlockView,
+  type SupportedWithdrawalsView,
   isGloasStateView,
 } from '../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../providers/consensus/response.interface.js';
@@ -41,7 +40,7 @@ export async function generateValidatorProof(stateView: SupportedStateView, valI
 
 export async function generateWithdrawalProof(
   stateView: SupportedStateView,
-  blockView: SupportedBlockView,
+  blockWithdrawalsView: SupportedWithdrawalsView | undefined,
   withdrawalOffset: number,
 ): Promise<SingleProof> {
   if (isGloasStateView(stateView)) {
@@ -52,10 +51,9 @@ export async function generateWithdrawalProof(
   // NOTE: ugly hack to replace root with the value to make a proof
   const patchedTree = new Tree(stateView.node);
   const stateWdGindex = gindexOf(stateView.type, (state) => state.latestExecutionPayloadHeader.withdrawalsRoot);
-  if (isGloasBlockView(blockView)) throw new Error('Execution payload is missing before Gloas');
-  const withdrawals = blockView.body.executionPayload.withdrawals;
-  patchedTree.setNode(stateWdGindex, withdrawals.node);
-  const withdrawalGI = withdrawals.type.getPropertyGindex(withdrawalOffset) as bigint;
+  if (!blockWithdrawalsView) throw new Error('Execution payload is missing before Gloas');
+  patchedTree.setNode(stateWdGindex, blockWithdrawalsView.node);
+  const withdrawalGI = blockWithdrawalsView.type.getPropertyGindex(withdrawalOffset) as bigint;
   const gI = concatGindices([stateWdGindex, withdrawalGI]);
   return createProof(patchedTree.rootNode, {
     type: ProofType.single,
