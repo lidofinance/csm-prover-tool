@@ -16,7 +16,7 @@ import type { ValidatorInfo } from '../../workers/items/get-validators-info.js';
 import { WorkersService } from '../../workers/workers.service.js';
 import type { KeyInfo } from '../types.js';
 import { type ExecutionAnchor, getExecutionAnchor } from '../utils/execution-anchor.js';
-import { HistoricalSummaryResolutionStatus, resolveHistoricalSummaryContext } from '../utils/historical-summary.js';
+import { resolveHistoricalSummaryContext } from '../utils/historical-summary.js';
 
 export type InvolvedKeys = { [valIndex: string]: KeyInfo };
 
@@ -180,30 +180,20 @@ export class BalancesService {
     anchor: ExecutionAnchor,
     balanceChanges: InvolvedKeys,
   ): Promise<ProcessHistoricalBalanceProofInputStruct[]> {
-    const summaryResolution = await resolveHistoricalSummaryContext(
+    const summary = await resolveHistoricalSummaryContext(
       this.consensus,
       anchor.header,
       Number(blockHeader.header.message.slot),
     );
-    if (summaryResolution.status === HistoricalSummaryResolutionStatus.BeforeCapella) {
-      throw new Error('Historical summary is not available before Capella fork slot');
-    }
-    if (summaryResolution.status === HistoricalSummaryResolutionStatus.NotHistoricalYet) {
-      throw new Error(`Historical summary is not available yet (summary slot ${summaryResolution.summarySlot})`);
-    }
-
-    const { summaryState, summaryIndex, rootIndexInSummary } = summaryResolution.context;
     this.logger.log('Building historical balance proof payloads');
     const payloads = await this.workers.getHistoricalBalanceProofPayloads({
-      headerWithBalances: blockHeader,
+      balanceHeader: blockHeader,
       recentHeader: anchor.header,
       rootsTimestamp: anchor.timestamp,
-      stateWithBalances: state,
+      balanceState: state,
       recentState: anchor.state,
-      summaryState,
-      summaryIndex,
-      rootIndexInSummary,
       keys: balanceChanges,
+      summary,
     });
 
     for (const payload of payloads) {

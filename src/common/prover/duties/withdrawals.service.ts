@@ -14,7 +14,7 @@ import { Execution } from '../../providers/execution/execution.js';
 import { WorkersService } from '../../workers/workers.service.js';
 import type { KeyInfo, KeyInfoFn } from '../types.js';
 import { type ExecutionAnchor, getExecutionAnchor } from '../utils/execution-anchor.js';
-import { HistoricalSummaryResolutionStatus, resolveHistoricalSummaryContext } from '../utils/historical-summary.js';
+import { resolveHistoricalSummaryContext } from '../utils/historical-summary.js';
 
 // according to the research https://hackmd.io/1wM8vqeNTjqt4pC3XoCUKQ?view#Proposed-solution
 const FULL_WITHDRAWAL_MIN_AMOUNT = 8 * 10 ** 9; // 8 ETH in Gwei
@@ -115,7 +115,7 @@ export class WithdrawalsService {
       throw new Error(`Withdrawal block slot ${withdrawalSlot} is not in recent block_roots at slot ${recentSlot}`);
     }
     this.logger.log(`Building withdrawal proof payloads`);
-    const payloads = await this.workers.getGeneralWithdrawalProofPayloads({
+    const payloads = await this.workers.getWithdrawalProofPayloads({
       withdrawalHeader: blockHeader,
       recentHeader,
       rootsTimestamp,
@@ -144,31 +144,18 @@ export class WithdrawalsService {
     // the EIP-4788 ring buffer (~27h) when the tx executes. A header captured at the start of the daemon
     // iteration can age out during slow historical proof generation → RootNotFound() revert.
     const { header: finalizedHeader, state: finalizedState, timestamp: rootsTimestamp } = anchor;
-    const summaryResolution = await resolveHistoricalSummaryContext(
-      this.consensus,
-      finalizedHeader,
-      Number(blockInfo.slot),
-    );
-    if (summaryResolution.status === HistoricalSummaryResolutionStatus.BeforeCapella) {
-      throw new Error('Historical summary is not available before Capella fork slot');
-    }
-    if (summaryResolution.status === HistoricalSummaryResolutionStatus.NotHistoricalYet) {
-      throw new Error(`Historical summary is not available yet (summary slot ${summaryResolution.summarySlot})`);
-    }
-    const { summaryState, summaryIndex, rootIndexInSummary } = summaryResolution.context;
+    const summary = await resolveHistoricalSummaryContext(this.consensus, finalizedHeader, Number(blockInfo.slot));
     this.logger.log('Building historical withdrawal proof payloads');
-    const payloads = await this.workers.getHistoricalWithdrawalProofPayloads({
-      headerWithWds: blockHeader,
-      finalHeader: finalizedHeader,
+    const payloads = await this.workers.getWithdrawalProofPayloads({
+      withdrawalHeader: blockHeader,
+      recentHeader: finalizedHeader,
       rootsTimestamp,
-      finalizedState,
-      summaryState,
-      stateWithWds: state,
-      blockWithWds: blockInfo,
-      summaryIndex,
-      rootIndexInSummary,
+      withdrawalState: state,
+      recentState: finalizedState,
+      withdrawalBlock: blockInfo,
       withdrawals,
       epoch: this.consensus.slotToEpoch(Number(blockHeader.header.message.slot)),
+      summary,
     });
     for (const payload of payloads) {
       this.logger.log(`📡 Sending historical withdrawal proof payload for validator index: ${payload.validator.index}`);
