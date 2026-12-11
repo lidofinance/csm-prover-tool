@@ -21,7 +21,10 @@ export type SupportedStateView = ReturnType<ForkSsz['BeaconState']['toView']>;
 export type SupportedWithdrawal = ReturnType<ForkSsz['Withdrawal']['fromJson']>;
 export type SupportedValidatorView = ReturnType<ForkSsz['Validator']['toView']>;
 export type SupportedBlockRootsView = SupportedStateView['blockRoots'];
-type GloasBlock = ReturnType<ReturnType<typeof sszTypesFor<ForkName.gloas>>['BeaconBlock']['fromJson']>;
+type GloasSsz = ReturnType<typeof sszTypesFor<ForkName.gloas>>;
+type GloasBlock = ReturnType<GloasSsz['BeaconBlock']['fromJson']>;
+type GloasBlockView = ReturnType<GloasSsz['BeaconBlock']['toView']>;
+type GloasStateView = ReturnType<GloasSsz['BeaconState']['toView']>;
 
 export function parseFork(forkName: string): SupportedForkKey {
   if (!(SUPPORTED_FORKS as readonly string[]).includes(forkName)) {
@@ -85,4 +88,12 @@ function deserializePartialValidatorsView(
 
 export function isGloasBlock(block: SupportedBlock): block is GloasBlock {
   return 'signedExecutionPayloadBid' in block.body;
+}
+
+export function isGloasBlockView(blockView: SupportedBlockView): blockView is GloasBlockView {
+  return blockView.type === ssz.gloas.BeaconBlock;
+}
+
+export function isGloasStateView(stateView: SupportedStateView): stateView is GloasStateView {
+  return stateView.type === ssz.gloas.BeaconState;
 }

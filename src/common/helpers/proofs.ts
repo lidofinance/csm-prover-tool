@@ -2,21 +2,23 @@ import { createHash } from 'node:crypto';
 
 import { ProofType, type SingleProof, Tree, concatGindices, createProof } from '@chainsafe/persistent-merkle-tree';
 import type { CompositeTypeAny, ValueOf } from '@chainsafe/ssz';
+import { SLOTS_PER_HISTORICAL_ROOT } from '@lodestar/params';
 import type { RootHex } from '@lodestar/types';
 import type { Hex } from 'viem';
 
 import type { BeaconBlockHeaderStruct, ValidatorStruct, WithdrawalStruct } from '../contracts/structs.js';
 import { epochToBigInt } from '../providers/consensus/epoch.js';
-import type {
-  SupportedBlockRootsView,
-  SupportedBlockView,
-  SupportedStateView,
-  SupportedValidatorView,
-  SupportedWithdrawal,
+import {
+  type SupportedBlockRootsView,
+  type SupportedBlockView,
+  type SupportedStateView,
+  type SupportedValidatorView,
+  type SupportedWithdrawal,
+  isGloasBlockView,
+  isGloasStateView,
 } from '../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../providers/consensus/response.interface.js';
 
-// Field names are taken from the properties the selector reads, so the compiler checks them
 function gindexOf<T extends CompositeTypeAny>(type: T, select: (value: ValueOf<T>) => unknown): bigint {
   const path: (string | number)[] = [];
   const recorder: unknown = new Proxy(
@@ -42,7 +44,7 @@ export async function generateWithdrawalProof(
   blockView: SupportedBlockView,
   withdrawalOffset: number,
 ): Promise<SingleProof> {
-  if ('payloadExpectedWithdrawals' in stateView) {
+  if (isGloasStateView(stateView)) {
     const gI = gindexOf(stateView.type, (state) => state.payloadExpectedWithdrawals[withdrawalOffset]);
     return createProof(stateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
   }
@@ -50,7 +52,7 @@ export async function generateWithdrawalProof(
   // NOTE: ugly hack to replace root with the value to make a proof
   const patchedTree = new Tree(stateView.node);
   const stateWdGindex = gindexOf(stateView.type, (state) => state.latestExecutionPayloadHeader.withdrawalsRoot);
-  if (!('executionPayload' in blockView.body)) throw new Error('Execution payload is missing before Gloas');
+  if (isGloasBlockView(blockView)) throw new Error('Execution payload is missing before Gloas');
   const withdrawals = blockView.body.executionPayload.withdrawals;
   patchedTree.setNode(stateWdGindex, withdrawals.node);
   const withdrawalGI = withdrawals.type.getPropertyGindex(withdrawalOffset) as bigint;
@@ -65,9 +67,7 @@ export async function generateBlockRootsProof(
   recentStateView: SupportedStateView,
   withdrawalSlot: number,
 ): Promise<SingleProof> {
-  // A field getter on the full view would keep the whole state alive until the macrotask ends
-  const rootIndex = withdrawalSlot % recentStateView.type.fields.blockRoots.length;
-  const gI = gindexOf(recentStateView.type, (state) => state.blockRoots[rootIndex]);
+  const gI = gindexOf(recentStateView.type, (state) => state.blockRoots[withdrawalSlot % SLOTS_PER_HISTORICAL_ROOT]);
   return createProof(recentStateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
 }
 
