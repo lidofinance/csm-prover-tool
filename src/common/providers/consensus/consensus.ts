@@ -1,3 +1,4 @@
+import { ForkName } from '@lodestar/params';
 import { type RootHex, ssz } from '@lodestar/types';
 import { Inject, Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
@@ -167,7 +168,7 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     return await this.retryRequest(async (baseUrl) => {
       const { body } = await this.baseGet(baseUrl, this.endpoints.executionPayloadEnvelope(blockRoot));
       const json = (await body.json()) as { version: string; execution_optimistic: boolean; data: unknown };
-      if (json.version !== 'gloas' || json.execution_optimistic) {
+      if (json.version !== ForkName.gloas || json.execution_optimistic) {
         throw new Error(`Execution payload envelope [${blockRoot}] is not validated Gloas data`);
       }
       const envelope = ssz.gloas.SignedExecutionPayloadEnvelope.fromJson(json.data);

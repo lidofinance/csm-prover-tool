@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { ProofType, type SingleProof, Tree, concatGindices, createProof } from '@chainsafe/persistent-merkle-tree';
+import type { CompositeTypeAny, ValueOf } from '@chainsafe/ssz';
 import { type RootHex, ssz } from '@lodestar/types';
 import type { Hex } from 'viem';
 
@@ -15,8 +16,24 @@ import type {
 } from '../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../providers/consensus/response.interface.js';
 
+// Field names are taken from the properties the selector reads, so the compiler checks them
+function gindexOf<T extends CompositeTypeAny>(type: T, select: (value: ValueOf<T>) => unknown): bigint {
+  const path: (string | number)[] = [];
+  const recorder: unknown = new Proxy(
+    {},
+    {
+      get: (_, prop) => {
+        path.push(Number.isNaN(Number(prop)) ? String(prop) : Number(prop));
+        return recorder;
+      },
+    },
+  );
+  select(recorder as ValueOf<T>);
+  return type.getPathInfo(path).gindex;
+}
+
 export async function generateValidatorProof(stateView: SupportedStateView, valIndex: number): Promise<SingleProof> {
-  const gI = stateView.type.getPathInfo(['validators', Number(valIndex)]).gindex;
+  const gI = gindexOf(stateView.type, (state) => state.validators[valIndex]);
   return createProof(stateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
 }
 
@@ -26,13 +43,13 @@ export async function generateWithdrawalProof(
   withdrawalOffset: number,
 ): Promise<SingleProof> {
   if ('payloadExpectedWithdrawals' in stateView) {
-    const gI = stateView.type.getPathInfo(['payloadExpectedWithdrawals', withdrawalOffset]).gindex;
+    const gI = gindexOf(stateView.type, (state) => state.payloadExpectedWithdrawals[withdrawalOffset]);
     return createProof(stateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
   }
 
   // NOTE: ugly hack to replace root with the value to make a proof
   const patchedTree = new Tree(stateView.node);
-  const stateWdGindex = stateView.type.getPathInfo(['latestExecutionPayloadHeader', 'withdrawalsRoot']).gindex;
+  const stateWdGindex = gindexOf(stateView.type, (state) => state.latestExecutionPayloadHeader.withdrawalsRoot);
   if (!('executionPayload' in blockView.body)) throw new Error('Execution payload is missing before Gloas');
   const withdrawals = blockView.body.executionPayload.withdrawals;
   patchedTree.setNode(stateWdGindex, withdrawals.node);
@@ -50,7 +67,7 @@ export async function generateBlockRootsProof(
 ): Promise<SingleProof> {
   // A field getter on the full view would keep the whole state alive until the macrotask ends
   const rootIndex = withdrawalSlot % recentStateView.type.fields.blockRoots.length;
-  const gI = recentStateView.type.getPathInfo(['blockRoots', rootIndex]).gindex;
+  const gI = gindexOf(recentStateView.type, (state) => state.blockRoots[rootIndex]);
   return createProof(recentStateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
 }
 
@@ -74,7 +91,7 @@ export async function generateBalanceProof(
   stateView: SupportedStateView,
   validatorIndex: number,
 ): Promise<SingleProof> {
-  const gI = stateView.type.getPathInfo(['balances', validatorIndex]).gindex;
+  const gI = gindexOf(stateView.type, (state) => state.balances[validatorIndex]);
   return createProof(stateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
 }
 
@@ -86,11 +103,10 @@ export async function generateHistoricalStateProof(
 ): Promise<SingleProof> {
   // NOTE: ugly hack to replace root with the value to make a proof
   const patchedTree = new Tree(finalizedStateView.node);
-  const blockSummaryRootGI = finalizedStateView.type.getPathInfo([
-    'historicalSummaries',
-    summaryIndex,
-    'blockSummaryRoot',
-  ]).gindex;
+  const blockSummaryRootGI = gindexOf(
+    finalizedStateView.type,
+    (state) => state.historicalSummaries[summaryIndex].blockSummaryRoot,
+  );
   patchedTree.setNode(blockSummaryRootGI, summaryBlockRoots.node);
   const blockRootsGI = summaryBlockRoots.type.getPropertyGindex(rootIndex) as bigint;
   const gI = concatGindices([blockSummaryRootGI, blockRootsGI]);
