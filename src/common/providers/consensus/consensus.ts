@@ -164,7 +164,7 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     );
   }
 
-  public async getExecutionPayloadEnvelope(blockRoot: RootHex) {
+  public async getExecutionPayloadEnvelope(blockRoot: RootHex, blockHash: RootHex) {
     return await this.retryRequest(async (baseUrl) => {
       const { body } = await this.baseGet(baseUrl, this.endpoints.executionPayloadEnvelope(blockRoot));
       const json = (await body.json()) as { version: string; execution_optimistic: boolean; data: unknown };
@@ -174,6 +174,11 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
       const envelope = ssz.gloas.SignedExecutionPayloadEnvelope.fromJson(json.data);
       if (toRootHex(envelope.message.beaconBlockRoot) !== blockRoot.toLowerCase()) {
         throw new Error(`Execution payload envelope does not match beacon block [${blockRoot}]`);
+      }
+      if (toRootHex(envelope.message.payload.blockHash) !== blockHash) {
+        throw new Error(
+          `Execution payload envelope of [${blockRoot}] does not match the block's execution payload bid`,
+        );
       }
       return envelope.message;
     });

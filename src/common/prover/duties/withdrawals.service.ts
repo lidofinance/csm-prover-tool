@@ -194,10 +194,8 @@ export class WithdrawalsService {
   private async getWithdrawals(blockRoot: RootHex, blockInfo: SupportedBlock): Promise<SupportedWithdrawal[]> {
     if (!isGloasBlock(blockInfo)) return blockInfo.body.executionPayload.withdrawals;
 
-    const { payload } = await this.consensus.getExecutionPayloadEnvelope(blockRoot);
-    if (toRootHex(payload.blockHash) !== toRootHex(blockInfo.body.signedExecutionPayloadBid.message.blockHash)) {
-      throw new Error(`Execution payload envelope of [${blockRoot}] does not match the block's execution payload bid`);
-    }
+    const { blockHash } = blockInfo.body.signedExecutionPayloadBid.message;
+    const { payload } = await this.consensus.getExecutionPayloadEnvelope(blockRoot, toRootHex(blockHash));
     return payload.withdrawals;
   }
 
