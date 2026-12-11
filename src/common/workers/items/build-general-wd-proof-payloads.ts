@@ -4,7 +4,6 @@ import type { ProcessHistoricalWithdrawalInputStruct } from '../../contracts/str
 import {
   generateValidatorProof,
   generateWithdrawalProof,
-  getWithdrawalView,
   toBeaconHeaderStruct,
   toHex,
   toValidatorStruct,
@@ -85,7 +84,7 @@ async function buildGeneralWithdrawalsProofPayloads(): Promise<ProcessHistorical
       stateView.hashTreeRoot(),
       withdrawalProof.gindex,
       withdrawalProof.witnesses,
-      getWithdrawalView(stateView, withdrawalBlockView, keyWithWithdrawalInfo.withdrawal.offset).hashTreeRoot(),
+      getSsz(withdrawalState.forkName).Withdrawal.hashTreeRoot(keyWithWithdrawalInfo.withdrawal),
     );
     payloads.push({
       withdrawal: {

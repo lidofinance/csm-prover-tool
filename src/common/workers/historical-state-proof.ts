@@ -1,12 +1,8 @@
 import type { SingleProof } from '@chainsafe/persistent-merkle-tree';
+import { ssz } from '@lodestar/types';
 
 import { WorkerLogger } from './worker-logger.js';
-import {
-  beaconHeaderRoot,
-  generateBlockRootsProof,
-  generateHistoricalStateProof,
-  verifyProof,
-} from '../helpers/proofs.js';
+import { generateBlockRootsProof, generateHistoricalStateProof, verifyProof } from '../helpers/proofs.js';
 import type { State } from '../providers/consensus/consensus.js';
 import { type SupportedBlockRootsView, deserializePartialStateView } from '../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../providers/consensus/response.interface.js';
@@ -49,7 +45,7 @@ export async function buildBlockRootsProof(
     recentStateView.hashTreeRoot(),
     blockRootsProof.gindex,
     blockRootsProof.witnesses,
-    beaconHeaderRoot(targetHeader),
+    ssz.phase0.BeaconBlockHeader.hashTreeRoot(targetHeader.header.message),
   );
   return blockRootsProof;
 }

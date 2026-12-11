@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { ProofType, type SingleProof, Tree, concatGindices, createProof } from '@chainsafe/persistent-merkle-tree';
 import type { CompositeTypeAny, ValueOf } from '@chainsafe/ssz';
-import { type RootHex, ssz } from '@lodestar/types';
+import type { RootHex } from '@lodestar/types';
 import type { Hex } from 'viem';
 
 import type { BeaconBlockHeaderStruct, ValidatorStruct, WithdrawalStruct } from '../contracts/structs.js';
@@ -69,22 +69,6 @@ export async function generateBlockRootsProof(
   const rootIndex = withdrawalSlot % recentStateView.type.fields.blockRoots.length;
   const gI = gindexOf(recentStateView.type, (state) => state.blockRoots[rootIndex]);
   return createProof(recentStateView.node, { type: ProofType.single, gindex: gI }) as SingleProof;
-}
-
-export function getWithdrawalView(
-  stateView: SupportedStateView,
-  blockView: SupportedBlockView,
-  withdrawalOffset: number,
-) {
-  if ('payloadExpectedWithdrawals' in stateView) {
-    return stateView.payloadExpectedWithdrawals.get(withdrawalOffset);
-  }
-  if (!('executionPayload' in blockView.body)) throw new Error('Execution payload is missing before Gloas');
-  return blockView.body.executionPayload.withdrawals.get(withdrawalOffset);
-}
-
-export function beaconHeaderRoot(header: BlockHeaderResponse): Uint8Array {
-  return ssz.phase0.BeaconBlockHeader.hashTreeRoot(header.header.message);
 }
 
 export async function generateBalanceProof(
