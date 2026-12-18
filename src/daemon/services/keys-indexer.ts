@@ -7,7 +7,7 @@ import { JSONFile } from 'lowdb/node';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 import { ConfigService } from '../../common/config/config.service.js';
-import { WorkingMode } from '../../common/config/env.validation.js';
+import { SECOND_MS, WorkingMode } from '../../common/config/env.validation.js';
 import { StakingModuleContract } from '../../common/contracts/staking-module-contract.service.js';
 import { toRootHex } from '../../common/helpers/proofs.js';
 import { getModuleStorageDir } from '../../common/helpers/storage.js';
@@ -89,7 +89,7 @@ export class KeysIndexer implements OnApplicationBootstrap {
     if (this.info.data.storageStateSlot == slot) {
       return false;
     }
-    const storageTimestamp = this.consensus.slotToTimestamp(this.info.data.storageStateSlot) * 1000;
+    const storageTimestamp = this.consensus.slotToTimestamp(this.info.data.storageStateSlot) * SECOND_MS;
     return this.config.get('KEYS_INDEXER_RUNNING_PERIOD_MS') < Date.now() - storageTimestamp;
   }
 

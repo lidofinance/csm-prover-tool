@@ -65,13 +65,18 @@ export interface State {
   forkName: SupportedForkKey;
 }
 
+const BLOCK_INFO_CACHE_SIZE = 16;
+// Covers a stack replay of the default indexer period and the backup's lag
+const BEACON_HEADER_CACHE_SIZE = 1024;
+
 @Injectable()
 export class Consensus extends BaseRestProvider implements OnModuleInit {
   // Last state only: the next consumer often reuses it; more won't fit the memory budget.
   private readonly stateCache = new LruCache<StateId, State>(1, { shouldCache: isCacheableConsensusId });
-  private readonly blockInfoCache = new LruCache<BlockId, SupportedBlock>(16, { shouldCache: isCacheableConsensusId });
-  // Covers a stack replay of the default indexer period and the backup's lag
-  private readonly beaconHeaderCache = new LruCache<BlockId, BlockHeaderResponse>(1024, {
+  private readonly blockInfoCache = new LruCache<BlockId, SupportedBlock>(BLOCK_INFO_CACHE_SIZE, {
+    shouldCache: isCacheableConsensusId,
+  });
+  private readonly beaconHeaderCache = new LruCache<BlockId, BlockHeaderResponse>(BEACON_HEADER_CACHE_SIZE, {
     shouldCache: isCacheableConsensusId,
   });
 

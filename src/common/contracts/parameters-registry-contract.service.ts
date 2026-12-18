@@ -8,10 +8,12 @@ import { StakingModuleContract } from './staking-module-contract.service.js';
 import { type AppLogger } from '../logger/app-logger.type.js';
 import { Execution } from '../providers/execution/execution.js';
 
+const STRIKES_THRESHOLD_CACHE_SIZE = 128;
+
 @Injectable()
 export class ParametersRegistryContract {
   private contract: GetContractReturnType<typeof parametersRegistryAbi, PublicClient>;
-  private strikesThresholdCache = new LRUCache<string, bigint>({ max: 128 });
+  private strikesThresholdCache = new LRUCache<string, bigint>({ max: STRIKES_THRESHOLD_CACHE_SIZE });
 
   constructor(
     @Inject(WINSTON_MODULE_NEST_PROVIDER) protected readonly logger: AppLogger,

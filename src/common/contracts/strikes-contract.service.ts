@@ -18,6 +18,7 @@ import { strikesAbi } from './abi/strikes.js';
 import { triggerableWithdrawalsGatewayAbi } from './abi/triggerable-withdrawals-gateway.js';
 import { AccountingContract } from './accounting-contract.service.js';
 import { ConfigService } from '../config/config.service.js';
+import { WEI_PER_GWEI } from '../config/env.validation.js';
 import { type AppLogger } from '../logger/app-logger.type.js';
 import type { BadPerformerProofPayload } from '../prover/types.js';
 import { Execution } from '../providers/execution/execution.js';
@@ -79,7 +80,7 @@ export class StrikesContract {
     // Parse uint256 from the response (wei)
     const fee = hexToBigInt(data);
     const maxFeeGwei = BigInt(this.config.get('STRIKES_MAX_REQUEST_FEE_GWEI'));
-    if (fee >= maxFeeGwei * 1_000_000_000n) {
+    if (fee >= maxFeeGwei * WEI_PER_GWEI) {
       throw new Error(`Withdrawal request fee too high: ${formatGwei(fee)} Gwei >= ${maxFeeGwei} Gwei`);
     }
     return fee;

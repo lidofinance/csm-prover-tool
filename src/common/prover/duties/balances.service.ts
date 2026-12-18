@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 import { ConfigService } from '../../config/config.service.js';
+import { WEI_PER_GWEI } from '../../config/env.validation.js';
 import { StakingModuleContract } from '../../contracts/staking-module-contract.service.js';
 import type {
   ProcessBalanceProofInputStruct,
@@ -47,7 +48,7 @@ export class BalancesService {
     }
     const { MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_ELECTRA } = this.consensus.beaconConfig;
     const maxBalance = BigInt(MAX_EFFECTIVE_BALANCE_ELECTRA);
-    const confirmedBalance = BigInt(MIN_ACTIVATION_BALANCE) + keyAddedBalanceWei / 1_000_000_000n;
+    const confirmedBalance = BigInt(MIN_ACTIVATION_BALANCE) + keyAddedBalanceWei / WEI_PER_GWEI;
     const increase = balance - confirmedBalance;
     const topupStep = BigInt(this.config.get('BALANCE_PROOF_TOPUP_STEP_GWEI'));
 

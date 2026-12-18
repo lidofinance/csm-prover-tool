@@ -8,6 +8,7 @@ import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 import { KeysIndexer } from './keys-indexer.js';
 import { ConfigService } from '../../common/config/config.service.js';
+import { SECOND_MS } from '../../common/config/env.validation.js';
 import { getModuleStorageDir } from '../../common/helpers/storage.js';
 import { type AppLogger } from '../../common/logger/app-logger.type.js';
 import {
@@ -154,7 +155,7 @@ export class RootsStack implements OnModuleInit, OnApplicationBootstrap {
 
   private setMetrics() {
     const lastProcessed = () => Number(this.info.data.lastProcessedRootSlot?.slotNumber);
-    const getSlotTimeDiffWithNow = () => Date.now() - this.consensus.slotToTimestamp(lastProcessed()) * 1000;
+    const getSlotTimeDiffWithNow = () => Date.now() - this.consensus.slotToTimestamp(lastProcessed()) * SECOND_MS;
     const rootsStackSize = () => Object.keys(this.storage.data).length;
     const rootsStackOldestSlot = () => Math.min(...Object.keys(this.storage.data).map(Number));
     this.prometheus.getOrCreateMetric('Gauge', {

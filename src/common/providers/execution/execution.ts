@@ -22,7 +22,7 @@ import { sendTransaction } from 'viem/actions';
 import { EL_CLIENT } from './execution-client.js';
 import { bigIntMax, bigIntMin, percentile } from './utils/common.js';
 import { ConfigService } from '../../config/config.service.js';
-import { WorkingMode } from '../../config/env.validation.js';
+import { SECOND_MS, WorkingMode } from '../../config/env.validation.js';
 import { type AppLogger } from '../../logger/app-logger.type.js';
 import { PrometheusService } from '../../prometheus/index.js';
 
@@ -138,7 +138,7 @@ export class Execution {
           this.logger.warn(e);
           highGasAttempts++;
           const delayMs = this.config.get('TX_HIGH_GAS_FEE_RETRY_DELAY_MS');
-          this.logger.warn(`Retrying in ${delayMs / 1000}s (${highGasAttempts}/${maxRetries})...`);
+          this.logger.warn(`Retrying in ${delayMs / SECOND_MS}s (${highGasAttempts}/${maxRetries})...`);
           await new Promise((resolve) => setTimeout(resolve, delayMs));
           continue;
         }

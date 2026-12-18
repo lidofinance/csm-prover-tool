@@ -110,7 +110,7 @@ export class DaemonService implements OnModuleInit {
   private async runNextRoot(finalizedHeader: BlockHeaderResponse) {
     const nextRoot = await this.rootsProvider.getNext(finalizedHeader);
     if (!nextRoot) {
-      this.logger.log('💤 Wait 12s for the next root');
+      this.logger.log(`💤 Wait ${SLOT_MS / SECOND_MS}s for the next root`);
       await sleep(SLOT_MS);
       return;
     }

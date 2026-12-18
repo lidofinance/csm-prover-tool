@@ -6,10 +6,12 @@ import { accountingAbi } from './abi/accounting.js';
 import { StakingModuleContract } from './staking-module-contract.service.js';
 import { Execution } from '../providers/execution/execution.js';
 
+const BOND_CURVE_ID_CACHE_SIZE = 128;
+
 @Injectable()
 export class AccountingContract {
   private contract: GetContractReturnType<typeof accountingAbi, PublicClient>;
-  private bondCurveIdCache = new LRUCache<string, bigint>({ max: 128 });
+  private bondCurveIdCache = new LRUCache<string, bigint>({ max: BOND_CURVE_ID_CACHE_SIZE });
 
   constructor(
     protected readonly execution: Execution,
