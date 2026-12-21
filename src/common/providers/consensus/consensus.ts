@@ -60,10 +60,29 @@ const checkedRoot = (actual: Uint8Array, id: BlockId, what: string): RootHex => 
   return root;
 };
 
+export type ValidatorInfo = {
+  pubKey: string;
+  balance: bigint;
+  slashed: boolean;
+  exitEpoch: bigint;
+  withdrawableEpoch: bigint;
+};
+
+type ValidatorsResponseJson = {
+  execution_optimistic: boolean;
+  data: {
+    index: string;
+    balance: string;
+    validator: { pubkey: string; slashed: boolean; exit_epoch: string; withdrawable_epoch: string };
+  }[];
+};
+
 export interface State {
   bodyBytes: Uint8Array;
   forkName: SupportedForkKey;
 }
+
+const PUBLIC_KEY_HEX = new RegExp(`^0x[0-9a-f]{${2 * ssz.BLSPubkey.lengthBytes}}$`, 'i');
 
 const BLOCK_INFO_CACHE_SIZE = 16;
 // Covers a stack replay of the default indexer period and the backup's lag
@@ -88,6 +107,7 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     beaconHeader: (blockId: BlockId): string => `eth/v1/beacon/headers/${blockId}`,
     executionPayloadEnvelope: (blockId: BlockId): string => `eth/v1/beacon/execution_payload_envelopes/${blockId}`,
     state: (stateId: StateId): string => `eth/v2/debug/beacon/states/${stateId}`,
+    validators: (stateId: StateId): string => `eth/v1/beacon/states/${stateId}/validators`,
   };
 
   public genesisTimestamp: number;
@@ -189,6 +209,45 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
     });
   }
 
+  public async getValidatorsInfo(stateId: StateId, indices: number[]): Promise<Record<number, ValidatorInfo>> {
+    if (!indices.length) return {};
+    const requested = new Set(indices);
+    return await this.retryRequest(async (baseUrl) => {
+      const { body } = await this.basePost(baseUrl, this.endpoints.validators(stateId), {
+        ids: indices.map(String),
+      });
+      const json = (await body.json()) as ValidatorsResponseJson;
+      if (json.execution_optimistic) {
+        throw new Error(`Validators of state [${stateId}] are optimistic`);
+      }
+      const result: Record<number, ValidatorInfo> = {};
+      let maxIndex = -1;
+      for (const { index, balance, validator } of json.data) {
+        const i = Number(index);
+        if (!requested.has(i) || i in result) {
+          throw new Error(`Unexpected or repeated validator index [${index}] in state [${stateId}]`);
+        }
+        if (!PUBLIC_KEY_HEX.test(validator.pubkey)) {
+          throw new Error(`Validator [${index}] of state [${stateId}] has a malformed public key`);
+        }
+        result[i] = {
+          pubKey: validator.pubkey.toLowerCase(),
+          balance: BigInt(balance),
+          slashed: validator.slashed,
+          exitEpoch: BigInt(validator.exit_epoch),
+          withdrawableEpoch: BigInt(validator.withdrawable_epoch),
+        };
+        maxIndex = Math.max(maxIndex, i);
+      }
+      // Validator indices only grow, so a node may lack only the tail of the requested ones.
+      const missing = indices.find((i) => i < maxIndex && !(i in result));
+      if (missing !== undefined) {
+        throw new Error(`Validator [${missing}] is missing in state [${stateId}] below returned [${maxIndex}]`);
+      }
+      return result;
+    });
+  }
+
   public async getState(stateId: StateId, signal?: AbortSignal): Promise<State> {
     return await this.stateCache.getOrFetch(stateId, async () => this.fetchState(stateId, signal));
   }
@@ -235,5 +294,15 @@ export class Consensus extends BaseRestProvider implements OnModuleInit {
   @TrackCLRequest
   protected baseGet(baseUrl: string, endpoint: string, options?: RequestOptions): Promise<RestResponse> {
     return super.baseGet(baseUrl, endpoint, options);
+  }
+
+  @TrackCLRequest
+  protected basePost(
+    baseUrl: string,
+    endpoint: string,
+    body: unknown,
+    options?: RequestOptions,
+  ): Promise<RestResponse> {
+    return super.basePost(baseUrl, endpoint, body, options);
   }
 }

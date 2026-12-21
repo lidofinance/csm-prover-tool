@@ -41,3 +41,6 @@ jobs:
 
       - name: Linters check
         run: yarn lint
+
+      - name: Unit tests
+        run: yarn test-unit

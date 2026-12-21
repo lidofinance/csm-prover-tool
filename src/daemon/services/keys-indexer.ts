@@ -24,7 +24,9 @@ import { Consensus } from '../../common/providers/consensus/consensus.js';
 import type { SupportedBlock } from '../../common/providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../../common/providers/consensus/response.interface.js';
 import { Execution } from '../../common/providers/execution/execution.js';
-import { WorkersService } from '../../common/workers/workers.service.js';
+
+// A page of this many validators is a response of about 9 MB
+export const VALIDATORS_PAGE_SIZE = 20_000;
 
 type KeysIndexerServiceInfo = {
   moduleAddress: string;
@@ -45,7 +47,6 @@ export class KeysIndexer implements OnApplicationBootstrap {
     @Inject(WINSTON_MODULE_NEST_PROVIDER) protected readonly logger: AppLogger,
     protected readonly config: ConfigService,
     protected readonly prometheus: PrometheusService,
-    protected readonly workers: WorkersService,
     protected readonly consensus: Consensus,
     protected readonly stakingModule: StakingModuleContract,
     protected readonly execution: Execution,
@@ -101,21 +102,27 @@ export class KeysIndexer implements OnApplicationBootstrap {
     const stateRoot = toRootHex(finalizedHeader.header.message.stateRoot);
     const finalizedBlock = await this.consensus.getBlockInfo(finalizedHeader.root);
     const blockNumber = await getExecutionBlockNumber(this.execution, finalizedBlock);
-    // EL is read before the state download so that an EL failure does not cost a state download
+    // EL is read before the validators so that an EL failure does not cost their requests
     const keysMap = await this.readNewKeys(blockNumber);
 
-    this.logger.log(`Get validators. State root [${stateRoot}]`);
-    const state = await this.consensus.getState(stateRoot);
     const lastValidatorsCount = this.info.data.lastValidatorsCount;
-    const { totalValLength, valKeys } = await this.workers.getNewValidatorKeys({ state, lastValidatorsCount });
-    this.logger.log(`Total validators count: ${totalValLength}, new: ${valKeys.length}`);
-    // Build first, then assign atomically — no partial state visible to concurrent readers.
     const newEntries: KeysIndexerServiceStorage = {};
-    valKeys.forEach((pubKey, i) => {
-      const keyInfo = keysMap.get(pubKey);
-      if (!keyInfo) return;
-      newEntries[lastValidatorsCount + i] = keyInfo;
-    });
+    let totalValLength = lastValidatorsCount;
+    let received: number;
+    // Until an empty page: a shorter one can be an answer the node cut, not the end of the validators
+    do {
+      this.logger.log(`Get validators from [${totalValLength}]. State root [${stateRoot}]`);
+      const page = Array.from({ length: VALIDATORS_PAGE_SIZE }, (_, i) => totalValLength + i);
+      const validators = await this.consensus.getValidatorsInfo(stateRoot, page);
+      for (const [index, { pubKey }] of Object.entries(validators)) {
+        const keyInfo = keysMap.get(pubKey);
+        if (keyInfo) newEntries[index] = keyInfo;
+      }
+      received = Object.keys(validators).length;
+      totalValLength += received;
+    } while (received > 0);
+    this.logger.log(`Total validators count: ${totalValLength}, new: ${totalValLength - lastValidatorsCount}`);
+    // Build first, then assign atomically — no partial state visible to concurrent readers.
     Object.assign(this.storage.data, newEntries);
     this.logger.log(`Staking module validators count: ${Object.keys(this.storage.data).length}`);
     this.info.data.storageStateSlot = finalizedSlot;

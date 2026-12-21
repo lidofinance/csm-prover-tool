@@ -102,15 +102,39 @@ export abstract class BaseRestProvider {
   }
 
   protected async baseGet(base: string, endpoint: string, options?: RequestOptions): Promise<RestResponse> {
+    return await this.baseRequest(base, endpoint, { method: 'GET' }, options);
+  }
+
+  protected async basePost(
+    base: string,
+    endpoint: string,
+    body: unknown,
+    options?: RequestOptions,
+  ): Promise<RestResponse> {
+    return await this.baseRequest(
+      base,
+      endpoint,
+      { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } },
+      options,
+    );
+  }
+
+  private async baseRequest(
+    base: string,
+    endpoint: string,
+    init: { method: 'GET' | 'POST'; body?: string; headers?: Record<string, string> },
+    options?: RequestOptions,
+  ): Promise<RestResponse> {
     options = {
       requestPolicy: this.requestPolicy,
       ...options,
     } as RequestOptions;
     const { body, headers, statusCode } = await request(urljoin(base, endpoint), {
-      method: 'GET',
+      method: init.method,
+      body: init.body,
       headersTimeout: (options.requestPolicy as RequestPolicy).timeout,
       signal: options.signal,
-      headers: this.buildHeaders({}, options.headers),
+      headers: this.buildHeaders(init.headers ?? {}, options.headers),
     });
     if (statusCode !== 200) {
       await body.dump().catch(() => {}); // release the body/socket

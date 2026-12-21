@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "ts", "json"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": "\\.spec\\.ts$",
+  "extensionsToTreatAsEsm": [".ts"],
+  "moduleNameMapper": {
+    "^(\\.{1,2}/.*)\\.js$": "$1"
+  },
+  "transform": {
+    "^.+\\.(t|j)s?$": ["@swc/jest", { "module": { "type": "es6" } }]
+  }
+}

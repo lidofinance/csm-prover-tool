@@ -12,19 +12,9 @@ import { LoggerModule } from '../common/logger/logger.module.js';
 import { PrometheusModule } from '../common/prometheus/index.js';
 import { ProverModule } from '../common/prover/prover.module.js';
 import { ProvidersModule } from '../common/providers/providers.module.js';
-import { WorkersModule } from '../common/workers/workers.module.js';
 
 @Module({
-  imports: [
-    LoggerModule,
-    ConfigModule,
-    ContractsModule,
-    HealthModule,
-    PrometheusModule,
-    ProvidersModule,
-    WorkersModule,
-    ProverModule,
-  ],
+  imports: [LoggerModule, ConfigModule, ContractsModule, HealthModule, PrometheusModule, ProvidersModule, ProverModule],
   providers: [DaemonService, KeysIndexer, RootsProvider, RootsProcessor, RootsStack],
   exports: [DaemonService],
 })

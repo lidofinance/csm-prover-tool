@@ -3,8 +3,10 @@ import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 import { StakingModuleContract } from '../../contracts/staking-module-contract.service.js';
 import { VerifierContract } from '../../contracts/verifier-contract.service.js';
+import { toRootHex } from '../../helpers/proofs.js';
 import { type AppLogger } from '../../logger/app-logger.type.js';
-import { Consensus, type State } from '../../providers/consensus/consensus.js';
+import { Consensus } from '../../providers/consensus/consensus.js';
+import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { Execution } from '../../providers/execution/execution.js';
 import { WorkersService } from '../../workers/workers.service.js';
 import type { KeyInfo } from '../types.js';
@@ -26,13 +28,13 @@ export class WithdrawnService {
     protected readonly execution: Execution,
   ) {}
 
-  public async getUnprovenWithdrawn(state: State, keys: InvolvedKeys): Promise<InvolvedKeys> {
+  public async getUnprovenWithdrawn(blockHeader: BlockHeaderResponse, keys: InvolvedKeys): Promise<InvolvedKeys> {
     if (!Object.keys(keys).length) return {};
-    const { slot, validators } = await this.workers.getValidatorsInfo({
-      state,
-      indices: Object.keys(keys).map(Number),
-    });
-    const stateEpoch = BigInt(this.consensus.slotToEpoch(slot));
+    const validators = await this.consensus.getValidatorsInfo(
+      toRootHex(blockHeader.header.message.stateRoot),
+      Object.keys(keys).map(Number),
+    );
+    const stateEpoch = BigInt(this.consensus.slotToEpoch(Number(blockHeader.header.message.slot)));
     const candidates = Object.entries(keys).filter(([valIndex]) => {
       const info = validators[Number(valIndex)];
       return info !== undefined && !info.slashed && info.withdrawableEpoch <= stateEpoch;
