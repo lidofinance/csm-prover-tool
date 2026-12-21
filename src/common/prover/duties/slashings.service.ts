@@ -57,13 +57,17 @@ export class SlashingsService {
     return unproven;
   }
 
-  public async sendSlashingProofs(slashings: InvolvedKeys): Promise<number> {
+  public async sendSlashingProofs(slashings: InvolvedKeys, slashingSlot: number): Promise<number> {
     if (!Object.keys(slashings).length) return 0;
     const {
       header: finalizedHeader,
       state: finalizedState,
       timestamp,
     } = await getExecutionAnchor(this.execution, this.consensus);
+    const finalizedSlot = Number(finalizedHeader.header.message.slot);
+    if (finalizedSlot < slashingSlot) {
+      throw new Error(`Slashing block slot ${slashingSlot} is after the finalized state slot ${finalizedSlot}`);
+    }
     this.logger.log(`Building slashing proof payloads`);
     const payloads = await this.workers.getSlashedProofPayloads({
       currentHeader: finalizedHeader,

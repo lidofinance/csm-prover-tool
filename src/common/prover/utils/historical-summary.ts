@@ -1,4 +1,4 @@
-import { type Consensus, type State } from '../../providers/consensus/consensus.js';
+import { type Consensus, type StatePart } from '../../providers/consensus/consensus.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 
 export type HistoricalSummaryInfo = {
@@ -8,7 +8,7 @@ export type HistoricalSummaryInfo = {
 };
 
 export type HistoricalSummaryContext = {
-  summaryState: State;
+  summaryBlockRoots: StatePart;
   summaryIndex: number;
   rootIndexInSummary: number;
   summarySlot: number;
@@ -35,9 +35,9 @@ export async function resolveHistoricalSummaryContext(
   if (summaryInfo.summarySlot > finalizedSlot) {
     throw new Error(`Historical summary is not available yet (summary slot ${summaryInfo.summarySlot})`);
   }
-  const summaryState = await consensus.getState(summaryInfo.summarySlot);
+  const summaryBlockRoots = await consensus.getBlockRoots(summaryInfo.summarySlot);
   return {
-    summaryState,
+    summaryBlockRoots,
     summaryIndex: summaryInfo.summaryIndex,
     rootIndexInSummary: summaryInfo.rootIndex,
     summarySlot: summaryInfo.summarySlot,

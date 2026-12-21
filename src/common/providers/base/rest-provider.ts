@@ -2,9 +2,12 @@ import { type Dispatcher, request } from 'undici';
 
 import { type RequestOptions, type RequestPolicy, rejectDelay, retrier, urljoin } from './utils/func.js';
 import { type ConfigService } from '../../config/config.service.js';
+import { SECOND_MS } from '../../config/env.validation.js';
 import { userAgentHeaders } from '../../helpers/user-agent.js';
 import type { AppLogger } from '../../logger/app-logger.type.js';
 import { type PrometheusService } from '../../prometheus/index.js';
+
+const MAX_BACKOFF_MS = 10 * SECOND_MS;
 
 export type RestResponse = {
   body: Dispatcher.ResponseData['body'];
@@ -64,7 +67,7 @@ export abstract class BaseRestProvider {
       useFallbackOnResolved: () => false, // do NOT use fallback on success as default
       ...options,
     };
-    const retry = retrier(this.logger, options.maxRetries, this.requestPolicy.retryDelay, 10000, true);
+    const retry = retrier(this.logger, options.maxRetries, this.requestPolicy.retryDelay, MAX_BACKOFF_MS, true);
     let res;
     let err = Error('');
     for (let i = 0; i < this.baseUrls.length; i++) {
@@ -99,15 +102,39 @@ export abstract class BaseRestProvider {
   }
 
   protected async baseGet(base: string, endpoint: string, options?: RequestOptions): Promise<RestResponse> {
+    return await this.baseRequest(base, endpoint, { method: 'GET' }, options);
+  }
+
+  protected async basePost(
+    base: string,
+    endpoint: string,
+    body: unknown,
+    options?: RequestOptions,
+  ): Promise<RestResponse> {
+    return await this.baseRequest(
+      base,
+      endpoint,
+      { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } },
+      options,
+    );
+  }
+
+  private async baseRequest(
+    base: string,
+    endpoint: string,
+    init: { method: 'GET' | 'POST'; body?: string; headers?: Record<string, string> },
+    options?: RequestOptions,
+  ): Promise<RestResponse> {
     options = {
       requestPolicy: this.requestPolicy,
       ...options,
     } as RequestOptions;
     const { body, headers, statusCode } = await request(urljoin(base, endpoint), {
-      method: 'GET',
+      method: init.method,
+      body: init.body,
       headersTimeout: (options.requestPolicy as RequestPolicy).timeout,
       signal: options.signal,
-      headers: this.buildHeaders({}, options.headers),
+      headers: this.buildHeaders(init.headers ?? {}, options.headers),
     });
     if (statusCode !== 200) {
       await body.dump().catch(() => {}); // release the body/socket

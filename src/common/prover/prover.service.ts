@@ -64,7 +64,7 @@ export class ProverService implements OnModuleInit {
       const parentHeader = await this.consensus.getBeaconHeader(parentRoot);
       balanceSentCount = await this.handleBalanceChanges(parentHeader, () => slashings);
     }
-    const sentCount = await this.slashings.sendSlashingProofs(slashings);
+    const sentCount = await this.slashings.sendSlashingProofs(slashings, blockInfo.slot);
     if (sentCount > 0) {
       this.logger.log(`🏁 ${sentCount} Slashing proof(s) sent`);
     } else {
@@ -106,8 +106,7 @@ export class ProverService implements OnModuleInit {
       return 0;
     }
     const blockHeader = await this.consensus.getBeaconHeader(blockRoot);
-    const state = await this.consensus.getState(toRootHex(blockHeader.header.message.stateRoot));
-    const withdrawn = await this.withdrawn.getUnprovenWithdrawn(state, keyMap);
+    const withdrawn = await this.withdrawn.getUnprovenWithdrawn(blockHeader, keyMap);
     const sentCount = await this.withdrawn.sendWithdrawnProofs(withdrawn);
     if (sentCount > 0) {
       this.logger.log(`🏁 ${sentCount} Withdrawn proof(s) sent`);
@@ -132,9 +131,8 @@ export class ProverService implements OnModuleInit {
       return 0;
     }
 
-    const currentState = await this.consensus.getState(toRootHex(blockHeader.header.message.stateRoot));
-    const balanceChanges = await this.balances.getUnprovenBalanceChangeProofs(currentState, keyMap);
-    const sentCount = await this.balances.sendBalanceChangeProofs(blockHeader, currentState, balanceChanges);
+    const balanceChanges = await this.balances.getUnprovenBalanceChangeProofs(blockHeader, keyMap);
+    const sentCount = await this.balances.sendBalanceChangeProofs(blockHeader, balanceChanges);
 
     if (sentCount > 0) {
       this.logger.log(`🏁 ${sentCount} Balance change proof(s) sent`);

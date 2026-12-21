@@ -2,6 +2,7 @@ import type { RootHex } from '@lodestar/types';
 import { Inject, Injectable } from '@nestjs/common';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
+import { WEI_PER_GWEI } from '../../config/env.validation.js';
 import { StakingModuleContract } from '../../contracts/staking-module-contract.service.js';
 import type { ProcessHistoricalWithdrawalInputStruct } from '../../contracts/structs.js';
 import { VerifierContract } from '../../contracts/verifier-contract.service.js';
@@ -18,7 +19,6 @@ import { resolveHistoricalSummaryContext } from '../utils/historical-summary.js'
 
 // according to the research https://hackmd.io/1wM8vqeNTjqt4pC3XoCUKQ?view#Proposed-solution
 const FULL_WITHDRAWAL_MIN_AMOUNT = 8 * 10 ** 9; // 8 ETH in Gwei
-const WEI_PER_GWEI = 1_000_000_000n;
 const MAX_BP = 10_000n; // `MAX_BP` in the Verifier contract
 
 type WithdrawalWithOffset = SupportedWithdrawal & { offset: number };

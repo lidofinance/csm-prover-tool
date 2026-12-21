@@ -29,6 +29,8 @@ The tool is a daemon that listens to the CL and EL and reports bad performers, w
 0. Get the current CL finalized head.
 1. Get the current validator set of the CS Module.
    > It is necessary at the first startup. All subsequent runs of the indexer will be performed when necessary and independently of the main processing
+   >
+   > The first run reads every validator of the finalized state from the CL node in pages of 20,000 (about 120 requests, several minutes on mainnet). The daemon is not ready until it ends, and a first run that fails on a page starts again from the first page
 2. Choose the next block service to process.
    > The provider walks back from the finalized root by parent roots down to the last processed root, checking `hash_tree_root(header) == requested root` on every step, so the finalized root is the only answer a CL node can get wrong. The walk is kept in `roots-stack-info.json` (`verifiedRootSlots`) and resumes after a restart. The provider chooses the next root with the following priority:
    > - Return the oldest root from the roots stack once the keys indexer covers its slot and the root is on the finalized chain (otherwise drop it from the stack)
@@ -148,7 +150,7 @@ So, according to the algorithm, there are the following statements:
 | EL_RPC_MAX_BATCH_SIZE                   | Max JSON-RPC calls coalesced into one batched HTTP request             | no                     | 25                            |
 | EL_RPC_BATCH_AGGREGATION_WAIT_MS        | Window (ms) to accumulate calls into a batch before sending            | no                     | 10                            |
 | EL_TRACE_HEADERS                        | Comma-separated EL response headers whose values are logged with EL errors | no                  | x-drpc-trace-id,cf-ray        |
-| CL_API_URLS                             | Comma-separated list of CL API URLs                                     | yes                    |                               |
+| CL_API_URLS                             | Comma-separated list of CL API URLs; the nodes must serve `GET /eth/v2/debug/beacon/states/{state_id}` and `POST /eth/v1/beacon/states/{state_id}/validators` | yes                    |                               |
 | CL_API_RETRY_DELAY_MS                   | Delay between CL API retries in milliseconds                            | no                     | 500                           |
 | CL_API_RESPONSE_TIMEOUT_MS              | CL API response timeout in milliseconds                                 | no                     | 60_000                        |
 | CL_API_MAX_RETRIES                      | Maximum number of CL API retries                                        | no                     | 3                             |
@@ -178,7 +180,7 @@ So, according to the algorithm, there are the following statements:
 | TX_STRIKES_PAYLOAD_MAX_BATCH_SIZE       | Max number of strikes packed into a single transaction                  | no                     | 10                            |
 | STRIKES_MAX_REQUEST_FEE_GWEI            | Abort bad-performance proof if EIP-7002 withdrawal request fee ≥ this    | no                     | 6000                          |
 | WORKER_TIMEOUT_MS                       | Timeout before a proof worker is forcibly terminated                    | no                     | 1_800_000 (30 min)            |
-| WORKER_MAX_OLD_GENERATION_SIZE_MB       | Max V8 heap of a worker in MB; up to 2 workers run at once, so keep 2 × value + ~1.7 GB within the container memory. A worker over it fails with ERR_WORKER_OUT_OF_MEMORY | no                     | 3072                          |
+| WORKER_MAX_OLD_GENERATION_SIZE_MB       | Max V8 heap of a worker in MB; one proof worker runs at a time next to up to 2 beacon states, so keep value + ~1.2 GB within the container memory. A worker over it fails with ERR_WORKER_OUT_OF_MEMORY | no                     | 1024                          |
 | BALANCE_PROOF_MIN_DELTA_GWEI            | Minimum balance increase above confirmed level to trigger a proof       | no                     | 512_000_000_000 (512 ETH)     |
 | BALANCE_PROOF_TOPUP_STEP_GWEI           | Report a balance change this far below MaxEB (top-up step); 0 = at MaxEB | no                     | 2_000_000_000 (2 ETH)         |
 | KEYS_INDEXER_RUNNING_PERIOD_MS          | How often the keys indexer checks finalized EL keys and CL validators  | no                     | 10_800_000 (3 hours)          |
@@ -209,16 +211,13 @@ pays gas for a revert and, for bad-performance reports, another EIP-7002 fee and
 
 ```bash
 # unit tests
-$ yarn run test
+$ yarn run test-unit
 
 # e2e daemon tests
 $ yarn run test-daemon
 
 # e2e cli tests
 $ yarn run test-cli
-
-# test coverage
-$ yarn run test:cov
 ```
 
 ## Linter

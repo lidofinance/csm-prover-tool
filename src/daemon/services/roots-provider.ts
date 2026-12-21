@@ -18,6 +18,8 @@ const toVerifiedRootSlot = (header: BlockHeaderResponse): VerifiedRootSlot => ({
 
 @Injectable()
 export class RootsProvider {
+  private elHorizonSlot = 0;
+
   constructor(
     @Inject(WINSTON_MODULE_NEST_PROVIDER) protected readonly logger: AppLogger,
     protected readonly config: ConfigService,
@@ -55,14 +57,14 @@ export class RootsProvider {
 
     const stacked = this.rootsStack.getNextEligible();
     if (stacked) {
-      // Checked from lastProcessed down: a stacked root above it would move lastProcessed over unprocessed roots
-      if (await this.isOnFinalizedChain(stacked, rootAtSlot)) {
+      // Checked from the next root down: a stacked root above it would move lastProcessed over unprocessed roots
+      if (await this.isOnFinalizedChain(stacked, childOfRootAtSlot ?? rootAtSlot)) {
         if (!(await this.isProvable(stacked))) return undefined;
         this.logger.warn(`Next root to process [${stacked.blockRoot}]. Taken from 📚 stack of unprocessed roots`);
         return stacked.blockRoot;
       }
       this.logger.warn(
-        `⚠️ Stacked root [${stacked.blockRoot}] at slot ${stacked.slotNumber} is not on the finalized chain at or below last processed. Dropped from the stack`,
+        `⚠️ Stacked root [${stacked.blockRoot}] at slot ${stacked.slotNumber} is not on the finalized chain up to the next root. Dropped from the stack`,
       );
       await this.rootsStack.purge(stacked);
     }
@@ -75,8 +77,11 @@ export class RootsProvider {
 
   // A proof anchors to the finalized EL block's parent beacon root, whose block_roots must already hold the root
   private async isProvable(rootSlot: RootSlot): Promise<boolean> {
+    // The EL finalized block only moves forward, so a root below an earlier horizon stays provable.
+    if (rootSlot.slotNumber < this.elHorizonSlot) return true;
     const { root: horizonRoot } = await this.execution.getFinalizedBeaconAnchor();
     const horizonSlot = Number((await this.consensus.getBeaconHeader(horizonRoot)).header.message.slot);
+    this.elHorizonSlot = horizonSlot;
     if (rootSlot.slotNumber < horizonSlot) return true;
     this.logger.log(`⏳ Root slot ${rootSlot.slotNumber} is not provable yet; EL horizon is ${horizonSlot}`);
     return false;

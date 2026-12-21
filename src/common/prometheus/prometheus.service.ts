@@ -19,7 +19,7 @@ import {
   METRIC_TASK_RESULT_COUNT,
   METRIC_TRANSACTION_COUNTER,
 } from './prometheus.constants.js';
-import { WorkingMode } from '../config/env.validation.js';
+import { BYTES_PER_MIB, WorkingMode } from '../config/env.validation.js';
 
 export enum RequestStatus {
   COMPLETE = 'complete',
@@ -246,7 +246,7 @@ export function TrackTask(name: string) {
         })
         .finally(() => {
           const duration = stop();
-          const used = process.memoryUsage().heapUsed / 1024 / 1024;
+          const used = process.memoryUsage().heapUsed / BYTES_PER_MIB;
           this.logger.debug(`Task '${name}' is complete. Used MB: ${used}. Duration: ${duration}`);
         });
     };

@@ -37,6 +37,8 @@ export enum WorkingMode {
 export const SECOND_MS = 1000;
 export const MINUTE_MS = 60 * SECOND_MS;
 export const HOUR_MS = 60 * MINUTE_MS;
+export const BYTES_PER_MIB = 1024 ** 2;
+export const WEI_PER_GWEI = 1_000_000_000n;
 
 export class EnvironmentVariables {
   @IsEnum(Environment)
@@ -153,7 +155,7 @@ export class EnvironmentVariables {
   @IsNumber()
   @Min(1)
   @Transform(({ value }) => toInteger(value), { toClassOnly: true })
-  public WORKER_MAX_OLD_GENERATION_SIZE_MB = 3072;
+  public WORKER_MAX_OLD_GENERATION_SIZE_MB = 1024;
 
   @IsNumber()
   @Transform(({ value }) => toInteger(value), { toClassOnly: true })

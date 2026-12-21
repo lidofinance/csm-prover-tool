@@ -11,8 +11,6 @@ import type { BuildBalanceProofArgs } from './items/build-balance-proof-payloads
 import type { BuildSlashingProofArgs } from './items/build-slashing-proof-payloads.js';
 import type { BuildWithdrawalProofArgs } from './items/build-wd-proof-payloads.js';
 import type { BuildWithdrawnProofArgs } from './items/build-withdrawn-proof-payloads.js';
-import type { GetNewValidatorKeysArgs, GetNewValidatorKeysResult } from './items/get-new-validator-keys.js';
-import type { GetValidatorsInfoArgs, GetValidatorsInfoResult } from './items/get-validators-info.js';
 import { ParentLoggerMessage } from './worker-logger.js';
 import type {
   ProcessBalanceProofInputStruct,
@@ -29,14 +27,6 @@ export class WorkersService {
     @Optional() protected readonly prometheus: PrometheusService,
     protected readonly config: ConfigService,
   ) {}
-
-  public async getNewValidatorKeys(args: GetNewValidatorKeysArgs): Promise<GetNewValidatorKeysResult> {
-    return await this._run('get-new-validator-keys', args);
-  }
-
-  public async getValidatorsInfo(args: GetValidatorsInfoArgs): Promise<GetValidatorsInfoResult> {
-    return await this._run('get-validators-info', args);
-  }
 
   public async getSlashedProofPayloads(args: BuildSlashingProofArgs): Promise<ProcessSlashedInputStruct[]> {
     return await this._run('build-slashing-proof-payloads', args);

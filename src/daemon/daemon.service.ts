@@ -71,7 +71,7 @@ export class DaemonService implements OnModuleInit {
         if (!processing) {
           await sleep(SECOND_MS);
         } else {
-          // Wake when the root finishes or a slot passes (finalized heartbeat), but never sooner than a second
+          // Wake when the series of roots finishes or a slot passes (finalized heartbeat), but never sooner than a second
           const minGap = sleep(SECOND_MS);
           const doneOrSlot = Promise.race([processing, sleep(SLOT_MS)]);
           await Promise.all([minGap, doneOrSlot]);
@@ -96,10 +96,10 @@ export class DaemonService implements OnModuleInit {
 
     this.lastFinalizedHeader = finalizedHeader;
 
-    // Previous root still processing — skip; the loop's backoff wakes us the moment it finishes.
+    // Previous roots still processing — skip; the loop's backoff wakes us the moment they finish.
     if (this.rootProcessing) return;
 
-    this.rootProcessing = this.runNextRoot(finalizedHeader)
+    this.rootProcessing = this.runNextRoots(finalizedHeader)
       .catch((e) => this.logger.error(e))
       .finally(() => {
         this.rootProcessing = null;
@@ -107,14 +107,18 @@ export class DaemonService implements OnModuleInit {
   }
 
   // The walk and the processing share one promise: they never overlap, and baseRun keeps polling meanwhile
-  private async runNextRoot(finalizedHeader: BlockHeaderResponse) {
-    const nextRoot = await this.rootsProvider.getNext(finalizedHeader);
-    if (!nextRoot) {
-      this.logger.log('💤 Wait 12s for the next root');
-      await sleep(SLOT_MS);
-      return;
+  private async runNextRoots(finalizedHeader: BlockHeaderResponse) {
+    let header = finalizedHeader;
+    while (true) {
+      const nextRoot = await this.rootsProvider.getNext(header);
+      if (!nextRoot) {
+        this.logger.log(`💤 Wait ${SLOT_MS / SECOND_MS}s for the next root`);
+        await sleep(SLOT_MS);
+        return;
+      }
+      await this.processNextRoot(nextRoot);
+      header = this.lastFinalizedHeader ?? header;
     }
-    await this.processNextRoot(nextRoot);
   }
 
   private isFinalizedHeaderChanged(finalizedHeader: BlockHeaderResponse): boolean {

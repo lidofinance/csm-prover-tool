@@ -10,7 +10,7 @@ import {
 } from '../../helpers/proofs.js';
 import type { InvolvedKeys } from '../../prover/duties/slashings.service.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { deserializePartialStateView } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/partial-state.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { WorkerLogger } from '../worker-logger.js';
 
@@ -26,7 +26,11 @@ async function buildSlashingProofPayloads(): Promise<ProcessSlashedInputStruct[]
   //
   // Get views
   //
-  const stateView = deserializePartialStateView(state, Object.keys(slashings).map(Number));
+  const stateView = deserializePartialStateView(
+    state,
+    currentHeader.header.message.stateRoot,
+    Object.keys(slashings).map(Number),
+  );
   //
   //
   //

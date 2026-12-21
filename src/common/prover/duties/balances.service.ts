@@ -2,17 +2,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
 import { ConfigService } from '../../config/config.service.js';
+import { WEI_PER_GWEI } from '../../config/env.validation.js';
 import { StakingModuleContract } from '../../contracts/staking-module-contract.service.js';
 import type {
   ProcessBalanceProofInputStruct,
   ProcessHistoricalBalanceProofInputStruct,
 } from '../../contracts/structs.js';
 import { VerifierContract } from '../../contracts/verifier-contract.service.js';
+import { toRootHex } from '../../helpers/proofs.js';
 import { type AppLogger } from '../../logger/app-logger.type.js';
-import { Consensus, type State } from '../../providers/consensus/consensus.js';
+import { Consensus, type State, type ValidatorInfo } from '../../providers/consensus/consensus.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { Execution } from '../../providers/execution/execution.js';
-import type { ValidatorInfo } from '../../workers/items/get-validators-info.js';
 import { WorkersService } from '../../workers/workers.service.js';
 import type { KeyInfo } from '../types.js';
 import { type ExecutionAnchor, getExecutionAnchor } from '../utils/execution-anchor.js';
@@ -47,7 +48,7 @@ export class BalancesService {
     }
     const { MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_ELECTRA } = this.consensus.beaconConfig;
     const maxBalance = BigInt(MAX_EFFECTIVE_BALANCE_ELECTRA);
-    const confirmedBalance = BigInt(MIN_ACTIVATION_BALANCE) + keyAddedBalanceWei / 1_000_000_000n;
+    const confirmedBalance = BigInt(MIN_ACTIVATION_BALANCE) + keyAddedBalanceWei / WEI_PER_GWEI;
     const increase = balance - confirmedBalance;
     const topupStep = BigInt(this.config.get('BALANCE_PROOF_TOPUP_STEP_GWEI'));
 
@@ -62,15 +63,18 @@ export class BalancesService {
     return reachedMax || exited || largeTopUp || nearMax;
   }
 
-  public async getUnprovenBalanceChangeProofs(currentState: State, keys: InvolvedKeys): Promise<InvolvedKeys> {
+  public async getUnprovenBalanceChangeProofs(
+    blockHeader: BlockHeaderResponse,
+    keys: InvolvedKeys,
+  ): Promise<InvolvedKeys> {
     const keysCount = Object.keys(keys).length;
     if (keysCount === 0) return {};
 
-    const { slot, validators: validatorsInfo } = await this.workers.getValidatorsInfo({
-      state: currentState,
-      indices: Object.keys(keys).map(Number),
-    });
-    const stateEpoch = BigInt(this.consensus.slotToEpoch(slot));
+    const validatorsInfo = await this.consensus.getValidatorsInfo(
+      toRootHex(blockHeader.header.message.stateRoot),
+      Object.keys(keys).map(Number),
+    );
+    const stateEpoch = BigInt(this.consensus.slotToEpoch(Number(blockHeader.header.message.slot)));
     const minActivationBalanceGwei = BigInt(this.consensus.beaconConfig.MIN_ACTIVATION_BALANCE);
     const provable: InvolvedKeys = {};
 
@@ -129,10 +133,10 @@ export class BalancesService {
 
   public async sendBalanceChangeProofs(
     blockHeader: BlockHeaderResponse,
-    state: State,
     balanceChanges: InvolvedKeys,
   ): Promise<number> {
     if (!Object.keys(balanceChanges).length) return 0;
+    const state = await this.consensus.getState(toRootHex(blockHeader.header.message.stateRoot));
     // Get the freshest finalized header: A header captured at the start of the daemon iteration
     // can age out during slow historical proof generation → RootNotFound() revert.
     const anchor = await getExecutionAnchor(this.execution, this.consensus);
