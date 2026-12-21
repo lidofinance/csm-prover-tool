@@ -57,14 +57,14 @@ export class RootsProvider {
 
     const stacked = this.rootsStack.getNextEligible();
     if (stacked) {
-      // Checked from lastProcessed down: a stacked root above it would move lastProcessed over unprocessed roots
-      if (await this.isOnFinalizedChain(stacked, rootAtSlot)) {
+      // Checked from the next root down: a stacked root above it would move lastProcessed over unprocessed roots
+      if (await this.isOnFinalizedChain(stacked, childOfRootAtSlot ?? rootAtSlot)) {
         if (!(await this.isProvable(stacked))) return undefined;
         this.logger.warn(`Next root to process [${stacked.blockRoot}]. Taken from 📚 stack of unprocessed roots`);
         return stacked.blockRoot;
       }
       this.logger.warn(
-        `⚠️ Stacked root [${stacked.blockRoot}] at slot ${stacked.slotNumber} is not on the finalized chain at or below last processed. Dropped from the stack`,
+        `⚠️ Stacked root [${stacked.blockRoot}] at slot ${stacked.slotNumber} is not on the finalized chain up to the next root. Dropped from the stack`,
       );
       await this.rootsStack.purge(stacked);
     }
