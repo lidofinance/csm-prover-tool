@@ -64,7 +64,7 @@ export class ProverService implements OnModuleInit {
       const parentHeader = await this.consensus.getBeaconHeader(parentRoot);
       balanceSentCount = await this.handleBalanceChanges(parentHeader, () => slashings);
     }
-    const sentCount = await this.slashings.sendSlashingProofs(slashings);
+    const sentCount = await this.slashings.sendSlashingProofs(slashings, blockInfo.slot);
     if (sentCount > 0) {
       this.logger.log(`🏁 ${sentCount} Slashing proof(s) sent`);
     } else {
