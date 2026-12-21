@@ -9,12 +9,20 @@ import type { State } from './consensus.js';
 // ssz hashes through this package's global hasher; the default noble one is ~5x slower on a full state.
 setHasher(hasher);
 
-const SUPPORTED_FORKS = [ForkName.capella, ForkName.deneb, ForkName.electra, ForkName.fulu, ForkName.gloas] as const;
+export const SUPPORTED_FORKS = [
+  ForkName.capella,
+  ForkName.deneb,
+  ForkName.electra,
+  ForkName.fulu,
+  ForkName.gloas,
+] as const;
 
 export type SupportedForkKey = (typeof SUPPORTED_FORKS)[number];
 type ForkSsz = ReturnType<typeof sszTypesFor<SupportedForkKey>>;
-type StateFields = (typeof ssz)[SupportedForkKey]['BeaconState']['fields'];
+export type StateFields = (typeof ssz)[SupportedForkKey]['BeaconState']['fields'];
 
+export type BytesRange = { start: number; end: number };
+type StateFieldRanges = Record<keyof StateFields, BytesRange>;
 export type SupportedBlock = ReturnType<ForkSsz['BeaconBlock']['fromJson']>;
 export type SupportedStateView = ReturnType<ForkSsz['BeaconState']['toView']>;
 export type SupportedWithdrawal = ReturnType<ForkSsz['Withdrawal']['fromJson']>;
@@ -36,13 +44,31 @@ export function getSsz(forkName: SupportedForkKey): ForkSsz {
   return sszTypesFor(forkName);
 }
 
-export function getStateFieldsBytes(state: State): Record<keyof StateFields, Uint8Array> {
-  const { bodyBytes, forkName } = state;
+// `head` holds at least the fixed part of a state body that is `length` bytes long
+export function getStateFieldRanges(forkName: SupportedForkKey, head: Uint8Array, length: number): StateFieldRanges {
   const stateType = ssz[forkName].BeaconState;
-  const view = new DataView(bodyBytes.buffer, bodyBytes.byteOffset, bodyBytes.byteLength);
-  const ranges = stateType.getFieldRanges(view, 0, bodyBytes.byteLength);
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const ranges = stateType.getFieldRanges(view, 0, length);
   return Object.fromEntries(
-    stateType.fieldsEntries.map(({ fieldName }, i) => [fieldName, bodyBytes.subarray(ranges[i].start, ranges[i].end)]),
+    stateType.fieldsEntries.map(({ fieldName }, i) => [fieldName, ranges[i]]),
+  ) as StateFieldRanges;
+}
+
+// A field of fixed size has the same range in every state of a fork
+export function getFixedStateFieldRange(forkName: SupportedForkKey, fieldName: keyof StateFields): BytesRange {
+  const stateType = ssz[forkName].BeaconState;
+  if (stateType.fields[fieldName].fixedSize === null) {
+    throw new Error(`State field [${fieldName}] has no fixed range`);
+  }
+  const empty = stateType.defaultView().serialize();
+  return getStateFieldRanges(forkName, empty, empty.length)[fieldName];
+}
+
+function getStateFieldsBytes(state: State): Record<keyof StateFields, Uint8Array> {
+  const { bodyBytes, forkName } = state;
+  const ranges = getStateFieldRanges(forkName, bodyBytes, bodyBytes.length);
+  return Object.fromEntries(
+    Object.entries(ranges).map(([fieldName, { start, end }]) => [fieldName, bodyBytes.subarray(start, end)]),
   ) as Record<keyof StateFields, Uint8Array>;
 }
 

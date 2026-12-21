@@ -5,17 +5,15 @@ import { WorkerLogger } from './worker-logger.js';
 import { generateBlockRootsProof, generateHistoricalStateProof, verifyProof } from '../helpers/proofs.js';
 import type { HistoricalSummaryContext } from '../prover/utils/historical-summary.js';
 import type { State } from '../providers/consensus/consensus.js';
-import { deserializePartialStateView, getStateFieldsBytes } from '../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../providers/consensus/forks.js';
 import type { BlockHeaderResponse } from '../providers/consensus/response.interface.js';
 
 // The state view lives only in this frame so it can be collected before the target state is deserialized.
 export async function buildHistoricalStateProof(
   finalizedState: State,
-  { summaryState, summaryIndex, rootIndexInSummary }: HistoricalSummaryContext,
+  { summaryBlockRoots: { bytes, forkName }, summaryIndex, rootIndexInSummary }: HistoricalSummaryContext,
 ): Promise<SingleProof> {
-  const summaryBlockRoots = ssz[summaryState.forkName].BeaconState.fields.blockRoots.deserializeToView(
-    getStateFieldsBytes(summaryState).blockRoots,
-  );
+  const summaryBlockRoots = ssz[forkName].BeaconState.fields.blockRoots.deserializeToView(bytes);
   const finalizedStateView = deserializePartialStateView(finalizedState, []);
   WorkerLogger.log('Generating historical state proof');
   const historicalStateProof = await generateHistoricalStateProof(
