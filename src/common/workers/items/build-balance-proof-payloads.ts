@@ -15,7 +15,7 @@ import {
 import type { InvolvedKeys } from '../../prover/duties/balances.service.js';
 import type { HistoricalSummaryContext } from '../../prover/utils/historical-summary.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { deserializePartialStateView } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/partial-state.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { buildBlockRootsProof, buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
@@ -36,10 +36,14 @@ async function buildBalanceProofPayloads(): Promise<
   const { balanceHeader, recentHeader, rootsTimestamp, balanceState, recentState, keys, summary } =
     workerData as BuildBalanceProofArgs;
   const blockProof = summary
-    ? await buildHistoricalStateProof(recentState, summary)
-    : await buildBlockRootsProof(recentState, balanceHeader);
+    ? await buildHistoricalStateProof(recentState, recentHeader, summary)
+    : await buildBlockRootsProof(recentState, recentHeader, balanceHeader);
   const block = { header: toBeaconHeaderStruct(balanceHeader), proof: blockProof.witnesses.map(toHex) };
-  const stateView = deserializePartialStateView(balanceState, Object.keys(keys).map(Number));
+  const stateView = deserializePartialStateView(
+    balanceState,
+    balanceHeader.header.message.stateRoot,
+    Object.keys(keys).map(Number),
+  );
 
   const payloads: (ProcessBalanceProofInputStruct | ProcessHistoricalBalanceProofInputStruct)[] = [];
   for (const [valIndex, keyInfo] of Object.entries(keys)) {

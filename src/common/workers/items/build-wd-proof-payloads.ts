@@ -13,7 +13,8 @@ import {
 import type { InvolvedKeysWithWithdrawal } from '../../prover/duties/withdrawals.service.js';
 import type { HistoricalSummaryContext } from '../../prover/utils/historical-summary.js';
 import type { State } from '../../providers/consensus/consensus.js';
-import { type SupportedWithdrawal, deserializePartialStateView, getSsz } from '../../providers/consensus/forks.js';
+import { type SupportedWithdrawal, getSsz } from '../../providers/consensus/forks.js';
+import { deserializePartialStateView } from '../../providers/consensus/partial-state.js';
 import type { BlockHeaderResponse } from '../../providers/consensus/response.interface.js';
 import { buildBlockRootsProof, buildHistoricalStateProof } from '../historical-state-proof.js';
 import { WorkerLogger } from '../worker-logger.js';
@@ -43,12 +44,16 @@ async function buildWithdrawalsProofPayloads(): Promise<ProcessHistoricalWithdra
     summary,
   } = workerData as BuildWithdrawalProofArgs;
   const blockProof = summary
-    ? await buildHistoricalStateProof(recentState, summary)
-    : await buildBlockRootsProof(recentState, withdrawalHeader);
+    ? await buildHistoricalStateProof(recentState, recentHeader, summary)
+    : await buildBlockRootsProof(recentState, recentHeader, withdrawalHeader);
   //
   // Get views
   //
-  const stateView = deserializePartialStateView(withdrawalState, Object.keys(withdrawals).map(Number));
+  const stateView = deserializePartialStateView(
+    withdrawalState,
+    withdrawalHeader.header.message.stateRoot,
+    Object.keys(withdrawals).map(Number),
+  );
   const blockWithdrawalsView =
     blockWithdrawals && getSsz(withdrawalState.forkName).Withdrawals.toView(blockWithdrawals);
   //

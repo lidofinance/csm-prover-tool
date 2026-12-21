@@ -155,7 +155,7 @@ export class EnvironmentVariables {
   @IsNumber()
   @Min(1)
   @Transform(({ value }) => toInteger(value), { toClassOnly: true })
-  public WORKER_MAX_OLD_GENERATION_SIZE_MB = 3072;
+  public WORKER_MAX_OLD_GENERATION_SIZE_MB = 1024;
 
   @IsNumber()
   @Transform(({ value }) => toInteger(value), { toClassOnly: true })
